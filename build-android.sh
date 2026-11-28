@@ -39,8 +39,28 @@ assert old in s, "padrao nao achado"
 open(p, "w").write(s.replace(old, new, 1))
 PY
 # pede permissão de mídia em runtime (Android 13+ / ≤12) + vigia ovl.flag p/ overlay
-sed -i 's|setContentView(layer);|setContentView(layer);\n\t\tgetWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0)); layer.setBackgroundColor(0); view.setBackgroundColor(0);|' "$WORK/src/org/gioui/GioActivity.java"
-sed -i 's|super.onCreate(state);|super.onCreate(state);\n\t\tif (android.os.Build.VERSION.SDK_INT >= 33) { requestPermissions(new String[]{"android.permission.READ_MEDIA_AUDIO", "android.permission.POST_NOTIFICATIONS"}, 1); } else { requestPermissions(new String[]{"android.permission.READ_EXTERNAL_STORAGE"}, 1); }\n\t\tnew android.os.Handler(android.os.Looper.getMainLooper()).post(new java.lang.Runnable() { public void run() { org.gioui.OverlayService.maybeStart(GioActivity.this); new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this, 500); } });|' "$WORK/src/org/gioui/GioActivity.java"
+# exporta o wallpaper do sistema p/ filesDir (fundo "transparente" do app)
+python3 - "$WORK/src/org/gioui/GioActivity.java" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = "setContentView(layer);"
+add = """setContentView(layer);
+		getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0)); layer.setBackgroundColor(0); view.setBackgroundColor(0);"""
+assert old in s, "setContentView nao achado"
+open(p, "w").write(s.replace(old, add, 1))
+PY
+python3 - "$WORK/src/org/gioui/GioActivity.java" <<'PY2'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = "super.onCreate(state);"
+add = """super.onCreate(state);
+		if (android.os.Build.VERSION.SDK_INT >= 33) { requestPermissions(new String[]{"android.permission.READ_MEDIA_AUDIO", "android.permission.POST_NOTIFICATIONS"}, 1); } else { requestPermissions(new String[]{"android.permission.READ_EXTERNAL_STORAGE"}, 1); }
+		new android.os.Handler(android.os.Looper.getMainLooper()).post(new java.lang.Runnable() { public void run() { org.gioui.OverlayService.maybeStart(GioActivity.this); if (!new java.io.File(getFilesDir(),"wallcolors.txt").exists()) { try { android.app.WallpaperManager _wm = android.app.WallpaperManager.getInstance(GioActivity.this); android.app.WallpaperColors _wc = _wm.getWallpaperColors(android.app.WallpaperManager.FLAG_SYSTEM); if (_wc == null) { try { java.io.FileOutputStream _e2=new java.io.FileOutputStream(new java.io.File(getFilesDir(),"wallnull.txt")); _e2.write("null".getBytes()); _e2.close(); } catch (Throwable _x) {} } else { android.graphics.Color _c1=_wc.getPrimaryColor(), _c2=_wc.getSecondaryColor(); android.graphics.Color _c3 = android.os.Build.VERSION.SDK_INT>=31 ? _wc.getTertiaryColor() : _c2; StringBuilder _sb=new StringBuilder(); _sb.append((int)(_c1.red()*255)).append(",").append((int)(_c1.green()*255)).append(",").append((int)(_c1.blue()*255)).append("\\n"); _sb.append((int)(_c2.red()*255)).append(",").append((int)(_c2.green()*255)).append(",").append((int)(_c2.blue()*255)).append("\\n"); _sb.append((int)(_c3.red()*255)).append(",").append((int)(_c3.green()*255)).append(",").append((int)(_c3.blue()*255)).append("\\n"); java.io.FileOutputStream _fos=new java.io.FileOutputStream(new java.io.File(getFilesDir(),"wallcolors.txt")); _fos.write(_sb.toString().getBytes()); _fos.close(); } } catch (Throwable _t) { try { java.io.FileOutputStream _e=new java.io.FileOutputStream(new java.io.File(getFilesDir(),"wallerr.txt")); _e.write((_t.toString()+"\\n").getBytes()); _e.close(); } catch (Throwable _x) {} } } new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this, 500); } });"""
+assert old in s, "super.onCreate nao achado"
+open(p, "w").write(s.replace(old, add, 1))
+PY2
 javac --release 8 -nowarn -cp "$AJ" -d "$WORK/classes" "$WORK"/src/org/gioui/*.java
 "$BT/d8" --lib "$AJ" --output "$WORK/dex" "$WORK"/classes/org/gioui/*.class
 
@@ -52,6 +72,7 @@ cat > "$WORK/AndroidManifest.xml" <<'MANIFEST'
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="36"/>
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
@@ -81,13 +102,12 @@ mkdir -p "$WORK/res/values"
 cat > "$WORK/res/values/styles.xml" <<'STYLES'
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="SfregaTheme" parent="android:Theme.Translucent.NoTitleBar.Fullscreen">
+    <style name="SfregaTheme" parent="android:Theme.Translucent.NoTitleBar">
         <item name="android:windowBackground">@null</item>
         <item name="android:colorBackground">@android:color/transparent</item>
         <item name="android:windowContentOverlay">@null</item>
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowNoTitle">true</item>
-        <item name="android:windowFullscreen">true</item>
         <item name="android:windowShowWallpaper">true</item>
     </style>
 </resources>

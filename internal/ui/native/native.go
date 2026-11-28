@@ -126,6 +126,7 @@ type uiState struct {
 	winMenu    *app.Window
 	winConfirm *app.Window
 	ovlWin     *app.Window // mini-player overlay (Android)
+	mainReady  atomic.Bool // winMain pareado com sua GioView (1º frame ok)
 	eqOpen     bool
 	menuOpen   bool
 
@@ -152,6 +153,22 @@ type uiState struct {
 	btnShuf, btnRep                              uibtn
 	btnGenex, btnGenex2                          uibtn
 	volDrag, balDrag, posDrag                    fader
+
+	// overlay (Android): widgets próprios — o loop do overlay corre
+	// concorrente ao da janela principal e não pode dividir uibtn/fader.
+	// Ações vão por ovlCmd e executam no loop principal (serialização).
+	ovlCmd  chan func()
+	ovlBtns [7]uibtn // prev, play, pause, stop, next, eject, close
+	ovlVol  fader
+	// modo expandido do overlay (player completo): widgets próprios —
+	// o clone visual do layoutMain não pode dividir uibtn/fader da
+	// janela principal (dois loops de eventos = race).
+	ovlFullBtns [10]uibtn // opt,min,size,close,genex,genex2,eq,pl,shuf,rep
+	ovlBal       fader
+	ovlPos       fader
+	ovlMarqueeTitle string
+	ovlMarqueeW    int
+	ovlMarqueeX    int
 
 	// widgets EQ
 	eqSliders                       [10]fader
@@ -824,9 +841,9 @@ func (sc *shadeClk) arm(px int) { sc.px = px }
 // perto do anterior (duplo-clique).
 func (sc *shadeClk) dblClick(p f32.Point) bool {
 	now := time.Now()
-	dbl := now.Sub(sc.last) < 400*time.Millisecond &&
-		math.Abs(float64(p.X-sc.x)) < 8 &&
-		math.Abs(float64(p.Y-sc.y)) < 8
+	dbl := now.Sub(sc.last) < 600*time.Millisecond &&
+		math.Abs(float64(p.X-sc.x)) < 12 &&
+		math.Abs(float64(p.Y-sc.y)) < 12
 	sc.last, sc.x, sc.y = now, p.X, p.Y
 	return dbl
 }
@@ -985,6 +1002,20 @@ func Run(p *player.Player, musicDirs []string) error {
 	ui.menuScale = 1
 	ui.ontopDone = map[string]bool{}
 	ui.volDrag.commit = func(v float32) { p.SetVolume(v) }
+	ui.ovlCmd = make(chan func(), 32)
+	_ = os.Remove(mainReadyPath()) // stale de run anterior não vale
+	ui.ovlVol.val = 1.0
+	ui.ovlVol.commit = func(v float32) {
+		ui.ovlPost(func() { p.SetVolume(v) })
+	}
+	ui.ovlBal.val = 0.5
+	ui.ovlBal.commit = func(v float32) {
+		ui.ovlPost(func() { p.SetBalance(v*2 - 1) })
+	}
+	ui.ovlPos.releaseCommit = true
+	ui.ovlPos.commit = func(v float32) {
+		ui.ovlPost(func() { _ = p.SeekFraction(float64(v)) })
+	}
 	ui.eqOn = true
 	ui.mainScale = loadMainScale()
 	ui.eqScale = loadScale("eqscale.txt")
@@ -1144,6 +1175,22 @@ func Run(p *player.Player, musicDirs []string) error {
 			wmSaveGeometry()
 			return e.Err
 		case app.FrameEvent:
+			// comandos vindos do overlay (Android): executa no loop principal
+			for {
+				select {
+				case fn := <-ui.ovlCmd:
+					fn()
+				default:
+					goto drained
+				}
+			}
+		drained:
+			if !ui.mainReady.Swap(true) {
+				// winMain já está pareado com a GioView da Activity: a
+				// partir daqui o overlay pode parear com segurança
+				// (o rendezvous Gio é FIFO, sem identidade).
+				writeMainReady()
+			}
 			gtx := app.NewContext(&ops, e)
 			if androidUI() {
 				ui.layoutAndroid(gtx, e)

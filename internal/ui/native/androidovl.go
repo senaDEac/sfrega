@@ -13,6 +13,7 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
+	"gioui.org/widget"
 )
 
 // ovlFlagPath é o arquivo-sinal lido pelo OverlayService (Java): fica no
@@ -24,6 +25,43 @@ func ovlFlagPath() string {
 		home = "/tmp"
 	}
 	return filepath.Join(home, "ovl.flag")
+}
+
+// ovlFullPath é o arquivo-sinal do modo expandido: o serviço Java lê para
+// redimensionar a janela; o Go lê para decidir o desenho. Duplo-toque na
+// faixa de drag (topo, território do Java) alterna o arquivo.
+func ovlFullPath() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = "/tmp"
+	}
+	return filepath.Join(home, "ovl.full")
+}
+
+func ovlFullOn() bool {
+	_, err := os.Stat(ovlFullPath())
+	return err == nil
+}
+
+// mainReadyPath é o arquivo-sinal escrito pelo Go após o primeiro frame da
+// janela principal: prova que winMain já consumiu o pareamento FIFO do
+// rendezvous Gio. O OverlayService só cria seu GioView depois disso — sem
+// isso a view do overlay podia "roubar" o pareamento do winMain (ou ser
+// sobrescrita por um segundo newWindow pendente), trocando janela↔superfície
+// e corrompendo os ops (panic slice bounds / concurrent map writes).
+func mainReadyPath() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = "/tmp"
+	}
+	return filepath.Join(home, "main.ready")
+}
+
+func writeMainReady() {
+	if !androidUI() {
+		return
+	}
+	_ = os.WriteFile(mainReadyPath(), []byte("1"), 0o644)
 }
 
 // toggleOverlay alterna a flag que controla o overlay: o ticker sincroniza
@@ -38,15 +76,19 @@ func (ui *uiState) toggleOverlay() {
 	ui.mu.Unlock()
 	if open {
 		_ = os.Remove(ovlFlagPath())
+		_ = os.Remove(ovlFullPath())
 		return
 	}
 	_ = os.WriteFile(ovlFlagPath(), []byte("1"), 0o644)
 }
 
 // syncOverlay alinha ovlWin com a flag ovl.flag (chamado com ui.mu preso).
+// A criação do ovlWin só acontece depois do 1º frame do winMain
+// (mainReady): o rendezvous Gio é FIFO — criar a janela do overlay antes
+// disso podia sobrescrever o pareamento pendente do winMain.
 func (ui *uiState) syncOverlay() {
 	_, err := os.Stat(ovlFlagPath())
-	want := err == nil
+	want := err == nil && ui.mainReady.Load()
 	if want && ui.ovlWin == nil {
 		w := new(app.Window)
 		w.Option(
@@ -58,6 +100,7 @@ func (ui *uiState) syncOverlay() {
 		go ui.ovlLoop(w)
 	} else if !want && ui.ovlWin != nil {
 		ui.ovlWin = nil
+		_ = os.Remove(ovlFullPath())
 	}
 }
 
@@ -95,15 +138,52 @@ func (ui *uiState) layoutOvl(gtx layout.Context, e app.FrameEvent) {
 
 	op.Affine(f32.Affine2D{}.Scale(f32.Pt(0, 0), f32.Pt(s, s))).Add(gtx.Ops)
 
-	// faixa de arrasto: 30px físicos => 30/s lógicos
+	// faixa de arrasto: 30px físicos => 30/s lógicos. O clear do surface é
+	// branco opaco — preenchemos a faixa com o topo do sprite MAIN para
+	// não aparecer uma barra branca sobre o player.
 	strip := int(float32(30) / s)
+	stripSrc := strip
+	if stripSrc > 107 {
+		stripSrc = 107
+	}
+	if stripSrc > 0 {
+		ui.spr(gtx, "MAIN", image.Rect(0, 0, 275, stripSrc), image.Rect(0, 0, 275, strip))
+	}
+
+	// alça de arrasto visível: 3 tracinhos centrados no topo
+	dot := color.NRGBA{R: 0xAA, G: 0xAA, B: 0xB0, A: 0x99}
+	dw := 18
+	dx0 := lw/2 - dw/2
+	for i := 0; i < 3; i++ {
+		cx := dx0 + i*7
+		fillRect(gtx.Ops, image.Rect(cx, 4, cx+5, 6), dot)
+	}
+
 	off := op.Offset(image.Pt(0, strip)).Push(gtx.Ops)
-	ui.ovlBar(gtx, image.Rect(0, 0, 275, 18))
+	if ovlFullOn() {
+		ui.ovlFullUI(gtx)
+	} else {
+		ui.ovlBar(gtx, image.Rect(0, 0, 275, 18))
+	}
 	off.Pop()
+}
+
+// ovlPost enfileira uma ação para executar no loop da janela principal —
+// o loop do overlay corre concorrente e não pode mutar estado de UI.
+func (ui *uiState) ovlPost(fn func()) {
+	if ui.ovlCmd == nil {
+		return
+	}
+	select {
+	case ui.ovlCmd <- fn:
+	default:
+	}
 }
 
 // ovlBar é a versão compacta da shadeBar para o overlay: transporte,
 // VU, volume e fechar — sem EQ/PL/menu (painéis ficam no app principal).
+// Usa widgets próprios (ovlBtns/ovlVol): os da janela principal são
+// dirigidos por outro loop de eventos e compartilhá-los causa race.
 func (ui *uiState) ovlBar(gtx layout.Context, r image.Rectangle) {
 	R := func(x, y, w, h int) image.Rectangle { return image.Rect(x, y, x+w, y+h) }
 
@@ -116,12 +196,13 @@ func (ui *uiState) ovlBar(gtx layout.Context, r image.Rectangle) {
 		w   int
 		fn  func()
 	}
+	post := func(fn func()) { ui.ovlPost(fn) }
 	btns := []tb{
-		{&ui.btnPrev, 64, 0, 23, func() { ui.p.Prev(); ui.p.Play() }},
-		{&ui.btnPlay, 77, 23, 23, func() { ui.p.Play() }},
-		{&ui.btnPause, 90, 46, 23, func() { ui.p.Pause() }},
-		{&ui.btnStop, 103, 69, 23, func() { ui.p.Pause(); _ = ui.p.SeekFraction(0) }},
-		{&ui.btnNext, 116, 92, 22, func() { ui.p.Next(); ui.p.Play() }},
+		{&ui.ovlBtns[0], 64, 0, 23, func() { post(func() { ui.p.Prev(); ui.p.Play() }) }},
+		{&ui.ovlBtns[1], 77, 23, 23, func() { post(func() { ui.p.Play() }) }},
+		{&ui.ovlBtns[2], 90, 46, 23, func() { post(func() { ui.p.Pause() }) }},
+		{&ui.ovlBtns[3], 103, 69, 23, func() { post(func() { ui.p.Pause(); _ = ui.p.SeekFraction(0) }) }},
+		{&ui.ovlBtns[4], 116, 92, 22, func() { post(func() { ui.p.Next(); ui.p.Play() }) }},
 	}
 	for _, b := range btns {
 		if ui.spriteBtn(gtx, b.b, "CBUTTONS", R(b.x, 3, 12, 12),
@@ -129,25 +210,249 @@ func (ui *uiState) ovlBar(gtx layout.Context, r image.Rectangle) {
 			b.fn()
 		}
 	}
-	if ui.spriteBtn(gtx, &ui.btnEject, "CBUTTONS", R(135, 3, 12, 12),
+	if ui.spriteBtn(gtx, &ui.ovlBtns[5], "CBUTTONS", R(135, 3, 12, 12),
 		R(114, 0, 22, 16), R(114, 16, 22, 16)) {
-		ui.eject()
+		post(ui.eject)
 	}
 
-	ui.spectrumDraw(gtx, R(149, 1, 36, 16))
+	// spectrumDraw desativado no overlay: corrompe ops (panic decode)
+	//fillRect(gtx.Ops, R(149, 1, 36, 16), color.NRGBA{R: 0, G: 0, B: 0, A: 0})
 
 	volR := R(187, 6, 28, 6)
 	fillRect(gtx.Ops, volR, color.NRGBA{R: 0x18, G: 0x1C, B: 0x28, A: 0xFF})
-	vw := int(ui.volDrag.val * 28)
+	vw := int(ui.ovlVol.val * 28)
 	if vw > 0 {
 		fillRect(gtx.Ops, image.Rect(volR.Min.X, volR.Min.Y, volR.Min.X+vw, volR.Max.Y),
 			color.NRGBA{R: 0x5E, G: 0xC8, B: 0x50, A: 0xFF})
 	}
-	ui.scrub(gtx, &ui.volDrag, R(187, 4, 28, 10))
+	ui.scrub(gtx, &ui.ovlVol, R(187, 4, 28, 10))
 
 	// fechar: apaga a flag — o ticker derruba ovlWin e o serviço remove a view
-	if ui.spriteBtn(gtx, &ui.btnClose, "TITLEBAR", R(261, 3, 12, 12),
+	if ui.spriteBtn(gtx, &ui.ovlBtns[6], "TITLEBAR", R(261, 3, 12, 12),
 		R(18, 0, 9, 9), R(18, 9, 9, 9)) {
 		_ = os.Remove(ovlFlagPath())
 	}
 }
+
+// ---- modo expandido: clone visual do player completo ----
+//
+// Desenha o equivalente ao layoutMain (não-shade) usando APENAS widgets
+// próprios (ovlFullBtns/ovlBal/ovlPos/ovlVol) e estado somente-leitura.
+// Toda mutação vai por ovlPost → loop principal. O drag da janela fica na
+// faixa de 30px do Java, então o titlebar aqui é só decorativo + botões.
+
+// ovlEqplBtn é o eqplBtn com ação serializada pelo loop principal.
+func (ui *uiState) ovlEqplBtn(gtx layout.Context, b *uibtn, name string, dst image.Rectangle, open bool, n, p, s, sp image.Rectangle, fn func()) {
+	ui.eqplBtn(gtx, b, name, dst, open, n, p, s, sp, func() { ui.ovlPost(fn) })
+}
+
+// ovlLcd desen ha os dígitos do LCD + título marquee (estado próprio —
+// o marqueeX/W da janela principal não pode ser compartilhado).
+func (ui *uiState) ovlLcd(gtx layout.Context) {
+	R := func(x, y, w, h int) image.Rectangle { return image.Rect(x, y, x+w, y+h) }
+
+	s := int(ui.p.Position().Seconds())
+	if s < 0 {
+		s = 0
+	}
+	mm, ss := (s/60)%100, s%60
+	digits := []int{mm / 10, mm % 10, ss / 10, ss % 10}
+	xs := []int{39, 51, 69, 81}
+	for i, d := range digits {
+		ui.spr(gtx, "NUMBERS", R(d*9, 0, 9, 13), R(xs[i], 26, 9, 13))
+	}
+	green := color.NRGBA{R: 0, G: 0xFF, B: 0, A: 0xFF}
+	fillRect(gtx.Ops, R(63, 29, 1, 2), green)
+	fillRect(gtx.Ops, R(63, 32, 1, 2), green)
+	fillRect(gtx.Ops, R(64, 29, 1, 2), green)
+	fillRect(gtx.Ops, R(64, 32, 1, 2), green)
+
+	// título com marquee próprio em (111,24,154,12)
+	streamTitle := ui.p.StreamTitle()
+	title := streamTitle
+	if title != "" {
+		if icy := ui.p.StreamICY(); icy != "" {
+			title += " - " + icy
+		}
+	}
+	if title == "" {
+		title, _ = ui.p.TrackTitle(ui.p.Index())
+	}
+	if title == "" {
+		title = "sfrega"
+	}
+	if title != ui.ovlMarqueeTitle {
+		ui.ovlMarqueeTitle = title
+		ui.ovlMarqueeW = ui.measureText(gtx, title)
+		ui.ovlMarqueeX = 0
+	}
+	viewW := 154
+	if ui.ovlMarqueeW > viewW || streamTitle != "" {
+		ui.ovlMarqueeX--
+		if ui.ovlMarqueeX <= -ui.ovlMarqueeW {
+			ui.ovlMarqueeX = viewW
+		}
+	} else {
+		ui.ovlMarqueeX = 0
+	}
+	cs := clip.Rect(R(111, 24, viewW, 12)).Push(gtx.Ops)
+	off := op.Offset(image.Pt(111+ui.ovlMarqueeX, 26)).Push(gtx.Ops)
+	gtxW := gtx
+	gtxW.Constraints = layout.Constraints{Max: image.Pt(8192, 8192)}
+	ui.shapeMu.Lock()
+	widget.Label{MaxLines: 1}.Layout(gtxW, ui.shaper, ui.fontMono, unit.Sp(8), title, ui.txtMat(gtx, green))
+	ui.shapeMu.Unlock()
+	off.Pop()
+	cs.Pop()
+
+	// indicador play/pause/stop em (26,28)
+	state := 2
+	if ui.p.Playing() {
+		state = 0
+	} else if ui.p.Position() > 0 {
+		state = 1
+	}
+	ui.spr(gtx, "PLAYPAUS", R(state*9, 0, 9, 9), R(26, 28, 9, 9))
+	if ui.p.Playing() {
+		ui.spr(gtx, "PLAYPAUS", R(39, 0, 3, 9), R(24, 28, 3, 9))
+	}
+}
+
+// ovlFullUI desenha o player completo (clone do layoutMain não-shade) na
+// área lógica 275x107 a partir da origem do gtx corrente.
+func (ui *uiState) ovlFullUI(gtx layout.Context) {
+	R := func(x, y, w, h int) image.Rectangle { return image.Rect(x, y, x+w, y+h) }
+	post := func(fn func()) { ui.ovlPost(fn) }
+
+	ui.spr(gtx, "MAIN", R(0, 0, 275, 107), R(0, 0, 275, 107))
+
+	// ---- titlebar: sprites + botões (sem dragArea — o Java move a janela) ----
+	ui.spr(gtx, "TITLEBAR", R(47, 0, 222, 11), R(20, 0, 222, 11))
+	ui.spr(gtx, "TITLEBAR", R(304, 0, 8, 8), R(10, 22, 8, 8))
+	ui.spr(gtx, "TITLEBAR", R(304, 8, 8, 7), R(10, 30, 8, 7))
+	ui.spr(gtx, "TITLEBAR", R(304, 15, 8, 7), R(10, 37, 8, 7))
+	ui.spr(gtx, "TITLEBAR", R(304, 22, 8, 8), R(10, 44, 8, 8))
+
+	if ui.spriteBtn(gtx, &ui.ovlFullBtns[0], "TITLEBAR", R(6, 3, 9, 9),
+		R(0, 0, 9, 9), R(0, 9, 9, 9)) {
+		post(ui.toggleMenu)
+	}
+	if ui.spriteBtn(gtx, &ui.ovlFullBtns[1], "TITLEBAR", R(244, 3, 9, 9),
+		R(9, 0, 9, 9), R(9, 9, 9, 9)) {
+		post(func() { minimizeWindow(ui.winMain) })
+	}
+	if ui.spriteBtn(gtx, &ui.ovlFullBtns[2], "TITLEBAR", R(254, 3, 9, 9),
+		R(0, 18, 9, 9), R(9, 18, 9, 9)) {
+		post(func() {
+			toggleWindowScale(&ui.mainScale, ui.winMain, unit.Dp(275), unit.Dp(107))
+			saveMainScale(ui.mainScale)
+		})
+	}
+	if ui.spriteBtn(gtx, &ui.ovlFullBtns[3], "TITLEBAR", R(264, 3, 9, 9),
+		R(18, 0, 9, 9), R(18, 9, 9, 9)) {
+		_ = os.Remove(ovlFlagPath())
+		_ = os.Remove(ovlFullPath())
+	}
+
+	ui.ovlLcd(gtx)
+	// espectro omitido: spectrumDraw mutava specPeaks/specCap da janela
+	// principal (race) — a área (22,39,82,22) fica vazia por ora
+	ui.infoRight(gtx)
+
+	// ---- volume + balance (ovlVol/ovlBal) ----
+	ui.spr(gtx, "VOLUME", R(0, 0, 68, 13), R(107, 52, 68, 13))
+	ui.spr(gtx, "VOLUME", R(15, 422, 14, 11), R(107+int(ui.ovlVol.val*54), 53, 14, 11))
+	ui.scrub(gtx, &ui.ovlVol, R(107, 52, 68, 13))
+
+	ui.spr(gtx, "BALANCE", R(9, 0, 38, 13), R(177, 52, 38, 13))
+	ui.spr(gtx, "BALANCE", R(15, 422, 14, 11), R(177+int(ui.ovlBal.val*24), 53, 14, 11))
+	ui.scrub(gtx, &ui.ovlBal, R(177, 52, 38, 13))
+
+	// ---- GENEX (RD/VD) + EQ/PL ----
+	if ui.spriteBtn(gtx, &ui.ovlFullBtns[4], "GENEX", R(219, 38, 23, 11),
+		R(0, 0, 48, 16), R(0, 16, 48, 15)) {
+		post(ui.plRadio.toggle)
+	}
+	if ui.spriteBtn(gtx, &ui.ovlFullBtns[5], "GENEX", R(242, 38, 23, 11),
+		R(0, 0, 48, 16), R(0, 16, 48, 15)) {
+		post(ui.plVideo.toggle)
+	}
+	ltrR := image.Rect(125, 89, 130, 95)
+	ltrD := image.Rect(25, 89, 29, 95)
+	ltrV := image.Rect(153, 89, 158, 95)
+	dark := color.NRGBA{R: 0x10, G: 0x10, B: 0x18, A: 0xFF}
+	ui.sprGlyph(gtx, "GEN", ltrR, R(225, 40, 5, 6), dark)
+	ui.sprGlyph(gtx, "GEN", ltrD, R(231, 40, 4, 6), dark)
+	ui.sprGlyph(gtx, "GEN", ltrV, R(248, 40, 5, 6), dark)
+	ui.sprGlyph(gtx, "GEN", ltrD, R(254, 40, 4, 6), dark)
+
+	ui.ovlEqplBtn(gtx, &ui.ovlFullBtns[6], "SHUFREP", R(219, 51, 23, 11), ui.eqOpen,
+		R(0, 62, 23, 11), R(46, 61, 23, 11), R(0, 73, 23, 11), R(46, 72, 23, 11),
+		ui.toggleEQ)
+	ui.ovlEqplBtn(gtx, &ui.ovlFullBtns[7], "SHUFREP", R(242, 51, 23, 11), ui.plMain.plOpen,
+		R(23, 62, 23, 11), R(69, 61, 23, 11), R(23, 73, 23, 11), R(69, 72, 23, 11),
+		ui.plMain.toggle)
+
+	// ---- posBar (seek) com ovlPos ----
+	ui.spr(gtx, "POSBAR", R(0, 0, 248, 10), R(16, 64, 248, 10))
+	pos, dur := ui.p.Position(), ui.p.Duration()
+	frac := 0.0
+	if dur > 0 {
+		frac = pos.Seconds() / dur.Seconds()
+	}
+	if frac < 0 {
+		frac = 0
+	}
+	if frac > 1 {
+		frac = 1
+	}
+	if !ui.ovlPos.active {
+		ui.ovlPos.val = float32(frac)
+	}
+	tx := 16 + int(float32(ui.ovlPos.val)*219)
+	ui.spr(gtx, "POSBAR", R(248, 0, 29, 10), R(tx, 64, 29, 10))
+	ui.scrub(gtx, &ui.ovlPos, R(16, 64, 248, 12))
+
+	// ---- transporte (mesmos ovlBtns da barra, coords do player cheio) ----
+	type tb struct {
+		b   *uibtn
+		x   int
+		col int
+		w   int
+		fn  func()
+	}
+	btns := []tb{
+		{&ui.ovlBtns[0], 16, 0, 23, func() { post(func() { ui.p.Prev(); ui.p.Play() }) }},
+		{&ui.ovlBtns[1], 39, 23, 23, func() { post(func() { ui.p.Play() }) }},
+		{&ui.ovlBtns[2], 62, 46, 23, func() { post(func() { ui.p.Pause() }) }},
+		{&ui.ovlBtns[3], 85, 69, 23, func() { post(func() { ui.p.Pause(); _ = ui.p.SeekFraction(0) }) }},
+		{&ui.ovlBtns[4], 108, 92, 22, func() { post(func() { ui.p.Next(); ui.p.Play() }) }},
+	}
+	for _, b := range btns {
+		if ui.spriteBtn(gtx, b.b, "CBUTTONS", R(b.x, 79, b.w, 18),
+			R(b.col, 0, b.w, 18), R(b.col, 18, b.w, 18)) {
+			b.fn()
+		}
+	}
+	if ui.spriteBtn(gtx, &ui.ovlBtns[5], "CBUTTONS", R(136, 80, 22, 16),
+		R(114, 0, 22, 16), R(114, 16, 22, 16)) {
+		post(ui.eject)
+	}
+
+	// ---- shuffle/repeat ----
+	ui.ovlEqplBtn(gtx, &ui.ovlFullBtns[8], "SHUFREP", R(211, 79, 28, 15), ui.repeat,
+		R(0, 0, 28, 15), R(0, 15, 28, 15), R(0, 30, 28, 15), R(0, 45, 28, 15),
+		func() {
+			ui.repeat = !ui.repeat
+			ui.p.SetRepeat(ui.repeat)
+			saveFlag("repeat.txt", ui.repeat)
+		})
+	ui.ovlEqplBtn(gtx, &ui.ovlFullBtns[9], "SHUFREP", R(164, 79, 47, 15), ui.shuffle,
+		R(28, 0, 47, 15), R(28, 15, 47, 15), R(28, 30, 47, 15), R(28, 45, 47, 15),
+		func() {
+			ui.shuffle = !ui.shuffle
+			ui.p.SetShuffle(ui.shuffle)
+			saveFlag("shuffle.txt", ui.shuffle)
+		})
+}
+

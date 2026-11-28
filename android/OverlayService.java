@@ -28,6 +28,7 @@ import java.io.File;
  */
 public class OverlayService extends Service {
 	private static final String FLAG = "ovl.flag";
+	private static final String FULL = "ovl.full";
 	private static final int DRAG_PX = 30;
 
 	private WindowManager wm;
@@ -35,6 +36,10 @@ public class OverlayService extends Service {
 	private WindowManager.LayoutParams params;
 	private Handler poller;
 	private boolean starting;
+	// main.ready precisa ser DESTE processo: um arquivo velho de run
+	// anterior não pode liberar a criação da view (race do rendezvous)
+	private static final long PROC_START_WALL = System.currentTimeMillis()
+		- (android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime());
 
 	public static boolean canOverlay(Context c) {
 		return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(c);
@@ -81,11 +86,23 @@ public class OverlayService extends Service {
 		starting = true;
 		startForeground(1, buildNotif());
 		// new GioView() bloqueia no rendezvous do Go até a janela ser pedida —
-		// fora da main thread para não dar ANR.
+		// fora da main thread para não dar ANR. E só criamos a view depois
+		// que o Go gravar main.ready (winMain já pareado): o rendezvous é
+		// FIFO sem identidade — uma view prematura podia roubar o pareamento
+		// do winMain e trocar janela↔superfície.
 		HandlerThread ht = new HandlerThread("ovl-view");
 		ht.start();
-		new Handler(ht.getLooper()).post(new Runnable() {
-			@Override public void run() { setupView(); }
+		final Handler h = new Handler(ht.getLooper());
+		h.post(new Runnable() {
+			int tries;
+			@Override public void run() {
+				File ready = new File(getFilesDir(), "main.ready");
+				if ((ready.exists() && ready.lastModified() > PROC_START_WALL) || ++tries > 80) {
+					setupView();
+				} else {
+					h.postDelayed(this, 250);
+				}
+			}
 		});
 		startPoller();
 		return START_STICKY;
@@ -97,8 +114,7 @@ public class OverlayService extends Service {
 			view = new GioView(this);
 			android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
 			int w = (int) (dm.widthPixels * 0.92f);
-			int barH = (int) Math.ceil(18 * (w / 275f));
-			int h = DRAG_PX + barH + 12;
+			int h = heightFor(w);
 			int type = Build.VERSION.SDK_INT >= 26
 				? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
 				: WindowManager.LayoutParams.TYPE_PHONE;
@@ -116,12 +132,17 @@ public class OverlayService extends Service {
 				private float downX, downY;
 				private int startX, startY;
 				private boolean dragging;
+				private long downAt;
+				private float upX, upY;
+				private long lastTapAt;
+				private float lastTapX, lastTapY;
 				@Override public boolean onTouch(View v, MotionEvent ev) {
 					switch (ev.getAction()) {
 					case MotionEvent.ACTION_DOWN:
 						if (ev.getY() > DRAG_PX) return false;
 						downX = ev.getRawX(); downY = ev.getRawY();
 						startX = params.x; startY = params.y;
+						downAt = System.currentTimeMillis();
 						dragging = true;
 						return true;
 					case MotionEvent.ACTION_MOVE:
@@ -132,6 +153,24 @@ public class OverlayService extends Service {
 						return true;
 					case MotionEvent.ACTION_UP:
 					case MotionEvent.ACTION_CANCEL:
+						if (dragging) {
+							// toque rápido sem arraste: duplo-toque na faixa
+							// alterna shade/normal (arquivo ovl.full)
+							long now = System.currentTimeMillis();
+							float dx = ev.getRawX() - downX, dy = ev.getRawY() - downY;
+							boolean tap = now - downAt < 400 && Math.abs(dx) < 24 && Math.abs(dy) < 24;
+							if (tap) {
+								float tx = ev.getRawX(), ty = ev.getRawY();
+								if (now - lastTapAt < 450
+									&& Math.abs(tx - lastTapX) < 40
+									&& Math.abs(ty - lastTapY) < 40) {
+									toggleFull();
+									lastTapAt = 0;
+								} else {
+									lastTapAt = now; lastTapX = tx; lastTapY = ty;
+								}
+							}
+						}
 						dragging = false;
 						return true;
 					}
@@ -143,6 +182,29 @@ public class OverlayService extends Service {
 			starting = false;
 			stopSelf();
 		}
+	}
+
+	// altura da janela em px: strip + barra compacta ou player completo
+	private int heightFor(int w) {
+		float scale = w / 275f;
+		boolean full = new File(getFilesDir(), FULL).exists();
+		return DRAG_PX + (int) Math.ceil((full ? 107 : 18) * scale) + (full ? 0 : 12);
+	}
+
+	private void toggleFull() {
+		File f = new File(getFilesDir(), FULL);
+		boolean nowFull = f.exists();
+		if (nowFull) {
+			f.delete();
+		} else {
+			try { f.createNewFile(); } catch (Throwable ignored) {}
+		}
+		try {
+			params.height = heightFor(params.width);
+			wm.updateViewLayout(view, params);
+			// o Go precisa de um frame p/ reler o flag; invalidar o overlay
+			new File(getFilesDir(), "ovl.flag").setLastModified(System.currentTimeMillis());
+		} catch (Throwable ignored) {}
 	}
 
 	private void startPoller() {

@@ -3,9 +3,12 @@ package native
 import (
 	"image"
 	"image/color"
+	"fmt"
+	"image/draw"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"gioui.org/app"
 	"gioui.org/f32"
@@ -14,6 +17,8 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
+
+	xdraw "golang.org/x/image/draw"
 )
 
 // androidMediaDirs retorna os diretórios de mídia do aparelho: nomes
@@ -71,6 +76,126 @@ func androidImportMedia(pl *plw) {
 	}
 }
 
+// wallImg é o wallpaper exportado pela GioActivity (filesDir/wallpaper.jpg).
+// A SurfaceView do Android é opaca e o MIUI bloqueia o backdrop translúcido —
+// desenhar o wallpaper manualmente é o substituto da "transparência".
+var (
+	wallImg   *image.RGBA
+	wallFrame int
+	wallCache sync.Map // image.Point{w,h} -> *image.RGBA (cover-crop)
+)
+
+func androidWallpaper() *image.RGBA {
+	if wallImg != nil {
+		return wallImg
+	}
+	wallFrame++
+	if wallFrame%30 != 0 { // tenta a cada ~30 frames até o Java gravar
+		return nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	// 1) wallpaper.jpg — exportação direta (precisa permissão de storage,
+	// que o Android 14+ nega; mantido p/ tentativas)
+	if f, err := os.Open(filepath.Join(home, "wallpaper.jpg")); err == nil {
+		im, _, derr := image.Decode(f)
+		f.Close()
+		if derr == nil {
+			b := im.Bounds()
+			wallImg = image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+			draw.Draw(wallImg, wallImg.Bounds(), im, b.Min, draw.Src)
+			return wallImg
+		}
+	}
+	// 2) wallcolors.txt — paleta do wallpaper via WallpaperColors
+	// (sem permissão de bitmap); geramos um gradiente vertical
+	if b, err := os.ReadFile(filepath.Join(home, "wallcolors.txt")); err == nil {
+		wallImg = androidGradFromColors(string(b))
+		if wallImg != nil {
+			return wallImg
+		}
+	}
+	return nil
+}
+
+// androidGradFromColors gera um RGBA 360×640 com gradiente vertical
+// usando as 3 cores "r,g,b" (uma por linha) exportadas pela Activity.
+func androidGradFromColors(txt string) *image.RGBA {
+	var cols [3]color.NRGBA
+	n := 0
+	for _, ln := range strings.Split(txt, "\n") {
+		var r, g, b int
+		if _, err := fmt.Sscanf(ln, "%d,%d,%d", &r, &g, &b); err != nil {
+			continue
+		}
+		if n < 3 {
+			cols[n] = color.NRGBA{R: uint8(r), G: uint8(g), B: uint8(b), A: 0xff}
+			n++
+		}
+	}
+	if n == 0 {
+		return nil
+	}
+	for ; n < 3; n++ {
+		cols[n] = cols[0]
+	}
+	const w, h = 360, 640
+	out := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		// topo = cor1, meio = cor2, base = cor3 (suavizado por segmento)
+		var c color.NRGBA
+		switch {
+		case y < h/2:
+			t := float64(y) / float64(h/2)
+			c = lerpNRGBA(cols[0], cols[1], t)
+		default:
+			t := float64(y-h/2) / float64(h-h/2)
+			c = lerpNRGBA(cols[1], cols[2], t)
+		}
+		for x := 0; x < w; x++ {
+			out.Set(x, y, c)
+		}
+	}
+	return out
+}
+
+func lerpNRGBA(a, b color.NRGBA, t float64) color.NRGBA {
+	l := func(x, y uint8) uint8 {
+		return uint8(float64(x)*(1-t) + float64(y)*t + 0.5)
+	}
+	return color.NRGBA{R: l(a.R, b.R), G: l(a.G, b.G), B: l(a.B, b.B), A: 0xff}
+}
+
+// androidWallpaperCover devolve o wallpaper escalado p/ cobrir dw×dh
+// (recorte central), cacheado por tamanho.
+func androidWallpaperCover(w *image.RGBA, dw, dh int) *image.RGBA {
+	key := image.Pt(dw, dh)
+	if v, ok := wallCache.Load(key); ok {
+		return v.(*image.RGBA)
+	}
+	bw, bh := w.Bounds().Dx(), w.Bounds().Dy()
+	sc := float64(dw) / float64(bw)
+	if float64(dh)/float64(bh) > sc {
+		sc = float64(dh) / float64(bh)
+	}
+	sw, sh := int(float64(bw)*sc)+1, int(float64(bh)*sc)+1
+	tmp := image.NewRGBA(image.Rect(0, 0, sw, sh))
+	xdraw.CatmullRom.Scale(tmp, tmp.Bounds(), w, w.Bounds(), xdraw.Over, nil)
+	x0, y0 := (sw-dw)/2, (sh-dh)/2
+	if x0 < 0 {
+		x0 = 0
+	}
+	if y0 < 0 {
+		y0 = 0
+	}
+	out := image.NewRGBA(image.Rect(0, 0, dw, dh))
+	draw.Draw(out, out.Bounds(), tmp, image.Pt(x0, y0), draw.Src)
+	wallCache.Store(key, out)
+	return out
+}
+
 // layoutAndroid desenha tudo na janela única do Android:
 // player no topo (centralizado) e UM painel na área livre abaixo.
 // Coordenadas internas são "lógicas" (px/s) — a affine escala tudo.
@@ -88,11 +213,17 @@ func (ui *uiState) layoutAndroid(gtx layout.Context, e app.FrameEvent) {
 	lw := int(float32(W) / s)
 	lh := int(float32(H) / s)
 
-	// fundo escuro opaco: no Android a janela/surface não consegue
-	// mostrar o wallpaper de forma confiável (MIUI impõe backdrop
-	// claro) — preenchimento sólido evita o "branco puro"
-	paint.FillShape(gtx.Ops, color.NRGBA{R: 0x14, G: 0x14, B: 0x18, A: 0xff},
-		clip.Rect(image.Rect(0, 0, lw, lh)).Op())
+	// fundo: wallpaper do sistema (exportado pela Activity) com véu
+	// escuro p/ legibilidade; fallback = cor sólida escura
+	bgR := image.Rect(0, 0, lw, lh)
+	if wp := androidWallpaper(); wp != nil {
+		blit(gtx, androidWallpaperCover(wp, lw, lh), bgR)
+		paint.FillShape(gtx.Ops, color.NRGBA{R: 0x10, G: 0x10, B: 0x14, A: 0x59},
+			clip.Rect(bgR).Op())
+	} else {
+		paint.FillShape(gtx.Ops, color.NRGBA{R: 0x14, G: 0x14, B: 0x18, A: 0xff},
+			clip.Rect(bgR).Op())
+	}
 
 	pw, ph := 275, 107
 	if ui.shadeMain.on {

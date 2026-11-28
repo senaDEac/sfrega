@@ -3,6 +3,7 @@ package native
 import (
 	"image"
 	"image/color"
+	"os"
 	"strings"
 	"time"
 
@@ -282,6 +283,12 @@ func (ui *uiState) menuRows() []mrow {
 		rows = append(rows, mrow{label: language.T("menu.file.exit"), indent: 1,
 			act: func() {
 				ui.closeMenu()
+				if androidUI() {
+					// ActionClose é no-op no Android: remove a flag do
+					// overlay (senão ele volta no próximo boot) e sai.
+					_ = os.Remove(ovlFlagPath())
+					os.Exit(0)
+				}
 				ui.winMain.Perform(system.ActionClose)
 			}})
 	}

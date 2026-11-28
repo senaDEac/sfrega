@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -22,6 +23,7 @@ func main() {
 	// Android: stderr não vai p/ logcat — redireciona p/ arquivo p/ debug
 	if runtime.GOOS == "android" {
 		dupStderrToFile(os.Getenv("HOME") + "/stderr.txt")
+		debug.SetTraceback("all") // garantir stack completo de panics
 	}
 	webMode := flag.Bool("web", false, "serve interface web em http://localhost:8080")
 	addr := flag.String("addr", ":8080", "endereço do servidor web")
