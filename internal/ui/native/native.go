@@ -108,6 +108,18 @@ func (ui *uiState) invalidateMain() {
 	}
 }
 
+// postMain enfileira uma ação para o loop da janela principal — usado por
+// timers (long-press do shade) que disparam fora da thread de eventos.
+func (ui *uiState) postMain(fn func()) {
+	if ui.mainCmd == nil {
+		return
+	}
+	select {
+	case ui.mainCmd <- fn:
+	default:
+	}
+}
+
 // uiState concentra widgets e fontes.
 type uiState struct {
 	mu           sync.Mutex // protege winEQ e as janelas pl*
@@ -158,6 +170,7 @@ type uiState struct {
 	// concorrente ao da janela principal e não pode dividir uibtn/fader.
 	// Ações vão por ovlCmd e executam no loop principal (serialização).
 	ovlCmd  chan func()
+	mainCmd chan func() // idem p/ timers do loop principal (ex.: long-press shade)
 	ovlBtns [7]uibtn // prev, play, pause, stop, next, eject, close
 	ovlVol  fader
 	// modo expandido do overlay (player completo): widgets próprios —
@@ -781,57 +794,108 @@ func dragAreaX11(gtx layout.Context, r image.Rectangle, sc *shadeClk, tag event.
 		case pointer.Press:
 			if sc != nil {
 				sc.pressY = e.Position.Y
+				sc.pressPos = e.Position
 				sc.shadeFired = false
 			}
 			// no Android (touch) Buttons vem 0 — tratar como primário
 			primary := e.Buttons == pointer.ButtonPrimary || (androidUI() && e.Buttons == 0)
 			if primary {
 				if sc != nil && sc.dblClick(e.Position) {
-					sc.on = !sc.on
-					if sc.onChange != nil {
-						sc.onChange(sc.on)
-					}
-					wmShadeToggle(sc.px)
+					sc.flip()
+					sc.holdCancel()
 				} else {
+					// Android: segurar a área de drag ~3s sem mover = shade
+					if androidUI() && sc != nil {
+						sc.holdArm()
+					}
 					dragActive = true
 					wmDragBegin()
 				}
 			}
 		case pointer.Drag:
+			// movimento cancela o long-press do shade
+			if sc != nil {
+				if dx := e.Position.X - sc.pressPos.X; dx > 12 || dx < -12 ||
+					e.Position.Y-sc.pressPos.Y > 12 || e.Position.Y-sc.pressPos.Y < -12 {
+					sc.holdCancel()
+				}
+			}
 			// Android: arrastar a barra de título p/ cima/baixo alterna o shade
 			if androidUI() && sc != nil && !sc.shadeFired {
 				if dy := e.Position.Y - sc.pressY; dy > 8 || dy < -8 {
 					sc.shadeFired = true
-					sc.on = !sc.on
-					if sc.onChange != nil {
-						sc.onChange(sc.on)
-					}
+					sc.flip()
 				}
 			}
 			if dragActive {
 				wmDragMove()
 			}
 		case pointer.Release:
+			if sc != nil {
+				sc.holdCancel()
+			}
 			if dragActive {
 				dragActive = false
 				wmDragEnd()
 				wmSaveGeometry()
+			}
+		case pointer.Cancel:
+			if sc != nil {
+				sc.holdCancel()
 			}
 			/* Cancel: mantém ativo — o C encerra ao soltar o botão. */
 		}
 	}
 }
 
-// shadeClk detecta duplo-clique numa área de título (dentro de dragAreaX11)
-// e alterna o "winshade" (janela reduzida à altura da barra). Um por janela.
+// shadeClk detecta duplo-clique e long-press numa área de título (dentro
+// de dragAreaX11) e alterna o "winshade" (janela reduzida à barra).
+// Um por janela.
 type shadeClk struct {
 	last       time.Time
 	x, y       float32
 	on         bool
 	px         int // altura da barra de shade em pixels
 	onChange   func(on bool)
-	pressY     float32 // Y do último Press (drag→shade no Android)
+	pressY     float32     // Y do último Press (drag→shade no Android)
+	pressPos   f32.Point   // posição do último Press (cancelar long-press)
 	shadeFired bool
+	post       func(func())     // executa no loop de eventos (timer do long-press)
+	holdTimer  *time.Timer
+	holdGen    atomic.Uint64 // geração do press atual (invalida timers antigos)
+}
+
+// flip alterna o shade (chamado no loop de eventos).
+func (sc *shadeClk) flip() {
+	sc.on = !sc.on
+	if sc.onChange != nil {
+		sc.onChange(sc.on)
+	}
+	wmShadeToggle(sc.px)
+}
+
+// holdArm arma o timer de long-press (3s parado = alterna shade).
+func (sc *shadeClk) holdArm() {
+	gen := sc.holdGen.Add(1)
+	if sc.holdTimer != nil {
+		sc.holdTimer.Stop()
+	}
+	sc.holdTimer = time.AfterFunc(3*time.Second, func() {
+		if sc.holdGen.Load() != gen {
+			return
+		}
+		if sc.post != nil {
+			sc.post(sc.flip)
+		}
+	})
+}
+
+// holdCancel desarma o long-press (movimento, release ou novo gesto).
+func (sc *shadeClk) holdCancel() {
+	sc.holdGen.Add(1)
+	if sc.holdTimer != nil {
+		sc.holdTimer.Stop()
+	}
 }
 
 // arm define a altura de shade em pixels (chamado a cada frame).
@@ -1003,6 +1067,9 @@ func Run(p *player.Player, musicDirs []string) error {
 	ui.ontopDone = map[string]bool{}
 	ui.volDrag.commit = func(v float32) { p.SetVolume(v) }
 	ui.ovlCmd = make(chan func(), 32)
+	ui.mainCmd = make(chan func(), 32)
+	ui.shadeMain.post = ui.postMain
+	ui.shadeEQ.post = ui.postMain
 	_ = os.Remove(mainReadyPath()) // stale de run anterior não vale
 	ui.ovlVol.val = 1.0
 	ui.ovlVol.commit = func(v float32) {
@@ -1185,6 +1252,15 @@ func Run(p *player.Player, musicDirs []string) error {
 				}
 			}
 		drained:
+			for {
+				select {
+				case fn := <-ui.mainCmd:
+					fn()
+				default:
+					goto drainedMain
+				}
+			}
+		drainedMain:
 			if !ui.mainReady.Swap(true) {
 				// winMain já está pareado com a GioView da Activity: a
 				// partir daqui o overlay pode parear com segurança

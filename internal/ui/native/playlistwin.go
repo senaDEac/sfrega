@@ -189,6 +189,7 @@ func (ui *uiState) newPLW(name, key string) *plw {
 		}
 		pl.shadePL.on = loadPLShade()
 		pl.shadePL.onChange = func(on bool) { savePLShade(on) }
+		pl.shadePL.post = ui.postMain
 		pl.tracks = ui.p.Tracks()
 		pl.dirs = loadDirList("pldirs.txt")
 	} else {
@@ -200,6 +201,7 @@ func (ui *uiState) newPLW(name, key string) *plw {
 		// informativo — zerar evita botão marcado/janela fantasma no boot
 		pl.plOpen = false
 		pl.shadePL.onChange = func(on bool) { pl.saveJSON() }
+		pl.shadePL.post = ui.postMain
 		// LIST da janela Radio abre a busca de estações (campo de texto)
 		pl.radioEd.SingleLine = true
 		pl.radioEd.Submit = true
