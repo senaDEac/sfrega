@@ -172,6 +172,11 @@ type uiState struct {
 	// concorrente ao da janela principal e não pode dividir uibtn/fader.
 	// Ações vão por ovlCmd e executam no loop principal (serialização).
 	ovlCmd  chan func()
+	// ovlPCmd leva comandos de transporte (play/pause/prev/next/seek)
+	// direto ao player — métodos já são thread-safe (p.mu/atomics) e o
+	// canal não depende de frames da janela principal, que não chegam
+	// com o app em background.
+	ovlPCmd chan func()
 	mainCmd chan func() // idem p/ timers do loop principal (ex.: long-press shade)
 	ovlBtns [7]uibtn // prev, play, pause, stop, next, eject, close
 	ovlVol  fader
@@ -1170,8 +1175,16 @@ func Run(p *player.Player, musicDirs []string) error {
 	ui.ontopDone = map[string]bool{}
 	ui.volDrag.commit = func(v float32) { p.SetVolume(v) }
 	ui.ovlCmd = make(chan func(), 32)
+	ui.ovlPCmd = make(chan func(), 32)
 	ui.mainCmd = make(chan func(), 32)
 	if androidUI() {
+		// drena comandos de transporte do overlay direto no player —
+		// não passa pelo loop principal (sem frames em background)
+		go func() {
+			for fn := range ui.ovlPCmd {
+				fn()
+			}
+		}()
 		// ovl.menutap: o Java grava ao tocar no botão wave da barra
 		// compacta (a área é dele — drag+círculo). Poller dedicado:
 		// nem o overlay nem a janela principal podem estar animando
@@ -1204,15 +1217,15 @@ func Run(p *player.Player, musicDirs []string) error {
 	_ = os.Remove(mainReadyPath()) // stale de run anterior não vale
 	ui.ovlVol.val = 1.0
 	ui.ovlVol.commit = func(v float32) {
-		ui.ovlPost(func() { p.SetVolume(v) })
+		ui.ovlPostP(func() { p.SetVolume(v) })
 	}
 	ui.ovlBal.val = 0.5
 	ui.ovlBal.commit = func(v float32) {
-		ui.ovlPost(func() { p.SetBalance(v*2 - 1) })
+		ui.ovlPostP(func() { p.SetBalance(v*2 - 1) })
 	}
 	ui.ovlPos.releaseCommit = true
 	ui.ovlPos.commit = func(v float32) {
-		ui.ovlPost(func() { _ = p.SeekFraction(float64(v)) })
+		ui.ovlPostP(func() { _ = p.SeekFraction(float64(v)) })
 	}
 	ui.eqOn = true
 	// Android: escala única 1x — 2x/1x desligado

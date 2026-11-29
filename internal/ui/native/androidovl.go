@@ -273,6 +273,18 @@ func (ui *uiState) ovlPost(fn func()) {
 	}
 }
 
+// ovlPostP enfileira comando de transporte p/ o goroutine dedicado —
+// executa direto no player (thread-safe), sem depender de frames.
+func (ui *uiState) ovlPostP(fn func()) {
+	if ui.ovlPCmd == nil {
+		return
+	}
+	select {
+	case ui.ovlPCmd <- fn:
+	default:
+	}
+}
+
 // ovlBar é a shadeBar idêntica para o overlay compacto: mesma decoração,
 // menu, transporte, VU, volume, EQ/PL e fechar — com widgets próprios
 // (ovlBtns/ovlVol/ovlFullBtns/ovlSpec*) e ações serializadas via ovlPost.
@@ -304,13 +316,13 @@ func (ui *uiState) ovlBar(gtx layout.Context, r image.Rectangle) {
 		w   int
 		fn  func()
 	}
-	post := func(fn func()) { ui.ovlPost(fn) }
+	postP := func(fn func()) { ui.ovlPostP(fn) }
 	btns := []tb{
-		{&ui.ovlBtns[0], blkX0, 0, 23, func() { post(func() { ui.p.Prev(); ui.p.Play() }) }},
-		{&ui.ovlBtns[1], blkX0 + btnW + gap, 23, 23, func() { post(func() { ui.p.Play() }) }},
-		{&ui.ovlBtns[2], blkX0 + 2*(btnW+gap), 46, 23, func() { post(func() { ui.p.Pause() }) }},
-		{&ui.ovlBtns[3], blkX0 + 3*(btnW+gap), 69, 23, func() { post(func() { ui.p.Pause(); _ = ui.p.SeekFraction(0) }) }},
-		{&ui.ovlBtns[4], blkX0 + 4*(btnW+gap), 92, 22, func() { post(func() { ui.p.Next(); ui.p.Play() }) }},
+		{&ui.ovlBtns[0], blkX0, 0, 23, func() { postP(func() { ui.p.Prev(); ui.p.Play() }) }},
+		{&ui.ovlBtns[1], blkX0 + btnW + gap, 23, 23, func() { postP(func() { ui.p.Play() }) }},
+		{&ui.ovlBtns[2], blkX0 + 2*(btnW+gap), 46, 23, func() { postP(func() { ui.p.Pause() }) }},
+		{&ui.ovlBtns[3], blkX0 + 3*(btnW+gap), 69, 23, func() { postP(func() { ui.p.Pause(); _ = ui.p.SeekFraction(0) }) }},
+		{&ui.ovlBtns[4], blkX0 + 4*(btnW+gap), 92, 22, func() { postP(func() { ui.p.Next(); ui.p.Play() }) }},
 	}
 	for _, b := range btns {
 		if ui.spriteBtn(gtx, b.b, "CBUTTONS", R(b.x, 1, btnW, 17),
@@ -508,7 +520,8 @@ func (ui *uiState) ovlFullUI(gtx layout.Context) {
 	ui.spr(gtx, "POSBAR", R(248, 0, 29, 10), R(tx, 64, 29, 10))
 	ui.scrub(gtx, &ui.ovlPos, R(16, 64, 248, 12))
 
-	// ---- transporte (mesmos ovlBtns da barra, coords do player cheio) ----
+	// ---- transporte: comandos puros de player vão por ovlPostP (não
+	// dependem de frames da janela principal — funcionam em background)
 	type tb struct {
 		b   *uibtn
 		x   int
@@ -516,12 +529,13 @@ func (ui *uiState) ovlFullUI(gtx layout.Context) {
 		w   int
 		fn  func()
 	}
+	postP := func(fn func()) { ui.ovlPostP(fn) }
 	btns := []tb{
-		{&ui.ovlBtns[0], 16, 0, 23, func() { post(func() { ui.p.Prev(); ui.p.Play() }) }},
-		{&ui.ovlBtns[1], 39, 23, 23, func() { post(func() { ui.p.Play() }) }},
-		{&ui.ovlBtns[2], 62, 46, 23, func() { post(func() { ui.p.Pause() }) }},
-		{&ui.ovlBtns[3], 85, 69, 23, func() { post(func() { ui.p.Pause(); _ = ui.p.SeekFraction(0) }) }},
-		{&ui.ovlBtns[4], 108, 92, 22, func() { post(func() { ui.p.Next(); ui.p.Play() }) }},
+		{&ui.ovlBtns[0], 16, 0, 23, func() { postP(func() { ui.p.Prev(); ui.p.Play() }) }},
+		{&ui.ovlBtns[1], 39, 23, 23, func() { postP(func() { ui.p.Play() }) }},
+		{&ui.ovlBtns[2], 62, 46, 23, func() { postP(func() { ui.p.Pause() }) }},
+		{&ui.ovlBtns[3], 85, 69, 23, func() { postP(func() { ui.p.Pause(); _ = ui.p.SeekFraction(0) }) }},
+		{&ui.ovlBtns[4], 108, 92, 22, func() { postP(func() { ui.p.Next(); ui.p.Play() }) }},
 	}
 	for _, b := range btns {
 		if ui.spriteBtn(gtx, b.b, "CBUTTONS", R(b.x, 79, b.w, 18),
@@ -531,7 +545,7 @@ func (ui *uiState) ovlFullUI(gtx layout.Context) {
 	}
 	if ui.spriteBtn(gtx, &ui.ovlBtns[5], "CBUTTONS", R(136, 80, 22, 16),
 		R(114, 0, 22, 16), R(114, 16, 22, 16)) {
-		post(ui.eject)
+		postP(ui.eject)
 	}
 
 	// ---- shuffle/repeat ----

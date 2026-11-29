@@ -60,6 +60,65 @@ import java.io.UnsupportedEncodingException;
 
 public final class GioView extends SurfaceView implements Choreographer.FrameCallback {
 	private static boolean jniLoaded;
+	private static Handler mainHandler;
+
+	// Todo callback JNI→Go toca estado da janela Go (fila de eventos,
+	// hitTree, semântica) que NÃO é thread-safe: exige uma única thread.
+	// A view pode ser criada fora da main (OverlayService usa a
+	// HandlerThread "ovl-view" — ViewRootImpl despacha input nessa
+	// thread), enquanto os frames já são marshaled p/ a main por
+	// postFrameCallback. Sem este marshal os dois lados corriam em
+	// threads diferentes → race em pointerQueue.hitTest (panic
+	// "index out of range") e eventos perdidos (botão preso).
+	private static Handler mainH() {
+		if (mainHandler == null) {
+			mainHandler = new Handler(android.os.Looper.getMainLooper());
+		}
+		return mainHandler;
+	}
+
+	private static void goAsync(final Runnable r) {
+		if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+			r.run();
+			return;
+		}
+		mainH().post(r);
+	}
+
+	private static <T> T goSync(final java.util.concurrent.Callable<T> c) {
+		if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+			try {
+				return c.call();
+			} catch (Exception e) {
+				throw new RuntimeException(e);
+			}
+		}
+		final java.util.concurrent.CountDownLatch latch =
+			new java.util.concurrent.CountDownLatch(1);
+		final Object[] out = new Object[2];
+		mainH().post(new Runnable() {
+			@Override public void run() {
+				try {
+					out[0] = c.call();
+				} catch (Throwable t) {
+					out[1] = t;
+				}
+				latch.countDown();
+			}
+		});
+		try {
+			latch.await();
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			return null;
+		}
+		if (out[1] != null) {
+			if (out[1] instanceof RuntimeException) throw (RuntimeException) out[1];
+			if (out[1] instanceof Error) throw (Error) out[1];
+			throw new RuntimeException((Exception) out[1]);
+		}
+		return (T) out[0];
+	}
 
 	private final SurfaceHolder.Callback surfCallbacks;
 	private final InputMethodManager imm;
@@ -118,10 +177,15 @@ public final class GioView extends SurfaceView implements Choreographer.FrameCal
 				// Ignore; surfaceChanged is guaranteed to be called immediately after this.
 			}
 			@Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
-				onSurfaceChanged(nhandle, getHolder().getSurface());
+				final Surface surf = getHolder().getSurface();
+				goAsync(new Runnable() {
+					@Override public void run() { onSurfaceChanged(nhandle, surf); }
+				});
 			}
 			@Override public void surfaceDestroyed(SurfaceHolder holder) {
-				onSurfaceDestroyed(nhandle);
+				goAsync(new Runnable() {
+					@Override public void run() { onSurfaceDestroyed(nhandle); }
+				});
 			}
 		};
 		getHolder().addCallback(surfCallbacks);
@@ -129,20 +193,35 @@ public final class GioView extends SurfaceView implements Choreographer.FrameCal
 
 	@Override public boolean onKeyDown(int keyCode, KeyEvent event) {
 		if (nhandle != 0) {
-			onKeyEvent(nhandle, keyCode, event.getUnicodeChar(), true, event.getEventTime());
+			final int code = keyCode, ch = event.getUnicodeChar();
+			final long t = event.getEventTime();
+			goAsync(new Runnable() {
+				@Override public void run() { onKeyEvent(nhandle, code, ch, true, t); }
+			});
 		}
 		return false;
 	}
 
 	@Override public boolean onKeyUp(int keyCode, KeyEvent event) {
 		if (nhandle != 0) {
-			onKeyEvent(nhandle, keyCode, event.getUnicodeChar(), false, event.getEventTime());
+			final int code = keyCode, ch = event.getUnicodeChar();
+			final long t = event.getEventTime();
+			goAsync(new Runnable() {
+				@Override public void run() { onKeyEvent(nhandle, code, ch, false, t); }
+			});
 		}
 		return false;
 	}
 
 	@Override public boolean onGenericMotionEvent(MotionEvent event) {
-		dispatchMotionEvent(event);
+		// MotionEvent é reciclado após o retorno — copiar p/ o marshal
+		final MotionEvent ev = MotionEvent.obtain(event);
+		goAsync(new Runnable() {
+			@Override public void run() {
+				dispatchMotionEvent(ev);
+				ev.recycle();
+			}
+		});
 		return true;
 	}
 
@@ -153,7 +232,13 @@ public final class GioView extends SurfaceView implements Choreographer.FrameCal
 			requestUnbufferedDispatch(event);
 		}
 
-		dispatchMotionEvent(event);
+		final MotionEvent ev = MotionEvent.obtain(event);
+		goAsync(new Runnable() {
+			@Override public void run() {
+				dispatchMotionEvent(ev);
+				ev.recycle();
+			}
+		});
 		return true;
 	}
 
@@ -314,7 +399,10 @@ public final class GioView extends SurfaceView implements Choreographer.FrameCal
 			return;
 		}
 		if (intent.getData() != null) {
-			this.onOpenURI(nhandle, intent.getData().toString());
+			final String uri = intent.getData().toString();
+			goAsync(new Runnable() {
+				@Override public void run() { onOpenURI(nhandle, uri); }
+			});
 		}
 	}
 
@@ -322,14 +410,20 @@ public final class GioView extends SurfaceView implements Choreographer.FrameCal
 		if (!accessManager.isTouchExplorationEnabled()) {
 			return super.dispatchHoverEvent(event);
 		}
-		switch (event.getAction()) {
+		final int act = event.getAction();
+		final float ex = event.getX(), ey = event.getY();
+		switch (act) {
 		case MotionEvent.ACTION_HOVER_ENTER:
 			// Fall through.
 		case MotionEvent.ACTION_HOVER_MOVE:
-			onTouchExploration(nhandle, event.getX(), event.getY());
+			goAsync(new Runnable() {
+				@Override public void run() { onTouchExploration(nhandle, ex, ey); }
+			});
 			break;
 		case MotionEvent.ACTION_HOVER_EXIT:
-			onExitTouchExploration(nhandle);
+			goAsync(new Runnable() {
+				@Override public void run() { onExitTouchExploration(nhandle); }
+			});
 			break;
 		}
 		return true;
@@ -439,7 +533,10 @@ public final class GioView extends SurfaceView implements Choreographer.FrameCal
 
 	@Override protected boolean fitSystemWindows(Rect insets) {
 		if (nhandle != 0) {
-			onWindowInsets(nhandle, insets.top, insets.right, insets.bottom, insets.left);
+			final int t = insets.top, r = insets.right, b = insets.bottom, l = insets.left;
+			goAsync(new Runnable() {
+				@Override public void run() { onWindowInsets(nhandle, t, r, b, l); }
+			});
 		}
 		return true;
 	}
@@ -476,31 +573,41 @@ public final class GioView extends SurfaceView implements Choreographer.FrameCal
 
 	public void start() {
 		if (nhandle != 0) {
-			onStartView(nhandle);
+			goAsync(new Runnable() {
+				@Override public void run() { onStartView(nhandle); }
+			});
 		}
 	}
 
 	public void stop() {
 		if (nhandle != 0) {
-			onStopView(nhandle);
+			goAsync(new Runnable() {
+				@Override public void run() { onStopView(nhandle); }
+			});
 		}
 	}
 
 	public void pause() {
 		if (nhandle != 0) {
-		    onFocusChange(nhandle, false);
+			goAsync(new Runnable() {
+				@Override public void run() { onFocusChange(nhandle, false); }
+			});
         }
 	}
 
 	public void resume() {
 		if (nhandle != 0) {
-		    onFocusChange(nhandle, true);
+			goAsync(new Runnable() {
+				@Override public void run() { onFocusChange(nhandle, true); }
+			});
         }
 	}
 
 	public void destroy() {
 		if (nhandle != 0) {
-			onDestroyView(nhandle);
+			goAsync(new Runnable() {
+				@Override public void run() { onDestroyView(nhandle); }
+			});
 		}
 	}
 
@@ -512,7 +619,9 @@ public final class GioView extends SurfaceView implements Choreographer.FrameCal
 
 	public void configurationChanged() {
 		if (nhandle != 0) {
-			onConfigurationChanged(nhandle);
+			goAsync(new Runnable() {
+				@Override public void run() { onConfigurationChanged(nhandle); }
+			});
 		}
 	}
 
@@ -520,7 +629,10 @@ public final class GioView extends SurfaceView implements Choreographer.FrameCal
 		if (nhandle == 0) {
 			return false;
 		}
-		return onBack(nhandle);
+		final long h = nhandle;
+		return goSync(new java.util.concurrent.Callable<Boolean>() {
+			@Override public Boolean call() { return onBack(h); }
+		});
 	}
 
 	void restartInput() {
@@ -844,7 +956,13 @@ public final class GioView extends SurfaceView implements Choreographer.FrameCal
 					info.setVisibleToUser(true);
 				}
 				GioView.this.getLocationOnScreen(screenOff);
-				info = GioView.this.initializeAccessibilityNodeInfo(nhandle, viewId, screenOff[0], screenOff[1], info);
+				final AccessibilityNodeInfo in = info;
+				final int vid = viewId, sx = screenOff[0], sy = screenOff[1];
+				info = goSync(new java.util.concurrent.Callable<AccessibilityNodeInfo>() {
+					@Override public AccessibilityNodeInfo call() {
+						return GioView.this.initializeAccessibilityNodeInfo(nhandle, vid, sx, sy, in);
+					}
+				});
 				return info;
 			}
 
@@ -854,11 +972,17 @@ public final class GioView extends SurfaceView implements Choreographer.FrameCal
 				}
 				switch (action) {
 				case AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS:
-					GioView.this.onA11yFocus(nhandle, viewId);
+					final int vf = viewId;
+					goAsync(new Runnable() {
+						@Override public void run() { GioView.this.onA11yFocus(nhandle, vf); }
+					});
 					GioView.this.sendA11yEvent(AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED, viewId);
 					return true;
 				case AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS:
-					GioView.this.onClearA11yFocus(nhandle, viewId);
+					final int vc = viewId;
+					goAsync(new Runnable() {
+						@Override public void run() { GioView.this.onClearA11yFocus(nhandle, vc); }
+					});
 					GioView.this.sendA11yEvent(AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED, viewId);
 					return true;
 				}

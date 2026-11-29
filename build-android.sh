@@ -19,7 +19,10 @@ GOOS=android GOARCH=arm64 CGO_ENABLED=1 \
 
 echo "==> compilando Java (org.gioui)"
 mkdir -p "$WORK/src/org/gioui" "$WORK/classes" "$WORK/dex"
-GIO=$(go env GOMODCACHE)/gioui.org@v0.10.3/app
+# GioView/Gio/GioActivity vêm de third_party/gioui (replace do go.mod) —
+# o modcache tem o upstream puro, sem nossos patches (marshal p/ main
+# thread, surface translúcida etc.).
+GIO=third_party/gioui/app
 cp "$GIO/Gio.java" "$GIO/GioActivity.java" "$GIO/GioView.java" "$WORK/src/org/gioui/"
 cp android/OverlayService.java "$WORK/src/org/gioui/"
 # SurfaceView translúcida: permite ver o wallpaper através da janela

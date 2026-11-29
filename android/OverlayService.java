@@ -187,14 +187,17 @@ public class OverlayService extends Service {
 				private float upX, upY;
 				private long lastTapAt;
 				private float lastTapX, lastTapY;
+				// pointerIds dos gestos do Java: sem isso um ACTION_UP de
+				// OUTRO dedo (ex.: botão do Go) era consumido como fim de
+				// drag e o Release nunca chegava — botão ficava preso.
+				private int dragId = -1, closeId = -1;
 				@Override public boolean onTouch(View v, MotionEvent ev) {
 					switch (ev.getAction()) {
 					case MotionEvent.ACTION_DOWN:
-						if (closeTouch) return true;
 						if (inCloseZone(ev)) {
-							// botão fechar da barra compacta: desabilitado
-							// no Go — o Java só dá o feedback visual
+							// botão fechar: só visual — círculo + toggle
 							closeTouch = true;
+							closeId = ev.getPointerId(ev.getActionIndex());
 							showCircle(ev.getRawX(), ev.getRawY());
 							return true;
 						}
@@ -203,19 +206,26 @@ public class OverlayService extends Service {
 						startY = params.y;
 						downAt = System.currentTimeMillis();
 						dragging = true;
+						dragId = ev.getPointerId(ev.getActionIndex());
 						waveZone = inWaveZone(ev);
 						float vs = params.width / 275f;
 						downLX = ev.getX() / vs; downLY = ev.getY() / vs;
 						showCircle(ev.getRawX(), ev.getRawY());
 						return true;
+					case MotionEvent.ACTION_POINTER_DOWN:
+						// dedo extra (botão do Go etc.): nunca interceptar
+						return false;
 					case MotionEvent.ACTION_MOVE:
 						if (closeTouch) return true;
 						if (!dragging) return false;
+						// posição do dedo que arrasta (pode haver outros)
+						int didx = ev.findPointerIndex(dragId);
+						if (didx < 0) return false;
 						// só vertical: a janela é centralizada na horizontal.
 						// Com LAYOUT_IN_SCREEN/NO_LIMITS o y=0 é o topo real
 						// da tela (sobre a status bar); limites mantêm a
 						// faixa de drag sempre agarrável.
-						int ny = startY + (int) (ev.getRawY() - downY);
+						int ny = startY + (int) (ev.getRawY(didx) - downY);
 						// a status bar sempre fica POR CIMA de overlays de
 						// app: se a janela subir além dela, a faixa de drag
 						// fica coberta e o overlay não pode mais ser movido.
@@ -232,11 +242,28 @@ public class OverlayService extends Service {
 								catch (Throwable ignored) {}
 							}
 						});
-						return true;
+						// multi-toque: devolve p/ o Go acompanhar os outros
+						// dedos (botões/sliders) — a janela já moveu acima
+						return ev.getPointerCount() == 1;
+					case MotionEvent.ACTION_POINTER_UP:
+						// dedo extra subiu: se era o de drag/fechar, encerra
+						// o gesto do Java; o evento SEMPRE propaga p/ o Go
+						// (pode ser o Release de um botão pressionado)
+						int pid = ev.getPointerId(ev.getActionIndex());
+						if (pid == dragId) {
+							dragging = false; dragId = -1;
+							waveZone = false;
+							if (!closeTouch) hideCircle();
+						}
+						if (pid == closeId) {
+							closeTouch = false; closeId = -1;
+							if (!dragging) hideCircle();
+						}
+						return false;
 					case MotionEvent.ACTION_UP:
 					case MotionEvent.ACTION_CANCEL:
 						if (closeTouch) {
-							closeTouch = false;
+							closeTouch = false; closeId = -1;
 							hideCircle();
 							// clique no "fechar": alterna compacto ↔ expandido
 							// (o botão é só visual nos dois modos — o Java
@@ -246,8 +273,8 @@ public class OverlayService extends Service {
 							}
 							return true;
 						}
-						if (!dragging) return false;
-						{
+						if (!dragging) return false; // dedo do Go: RELEASE!
+						if (ev.getAction() == MotionEvent.ACTION_UP) {
 							// toque rápido sem arraste: duplo-toque na faixa
 							// alterna shade/normal (arquivo ovl.full)
 							long now = System.currentTimeMillis();
@@ -271,9 +298,11 @@ public class OverlayService extends Service {
 							}
 						}
 						dragging = false;
+						dragId = -1;
 						waveZone = false;
 						hideCircle();
-						return true;
+						// CANCEL propaga p/ o Go resetar botões pressionados
+						return ev.getAction() == MotionEvent.ACTION_UP;
 					}
 					return false;
 				}
