@@ -29,7 +29,10 @@ import java.io.File;
 public class OverlayService extends Service {
 	private static final String FLAG = "ovl.flag";
 	private static final String FULL = "ovl.full";
-	private static final int DRAG_PX = 30;
+	private static final String SIZE = "ovl.size";
+	private static final int DRAG_PX = 36; // faixa de drag (toque) no topo
+	private View circView;
+	private WindowManager.LayoutParams circParams;
 
 	private WindowManager wm;
 	private GioView view;
@@ -112,8 +115,33 @@ public class OverlayService extends Service {
 		try {
 			wm = (WindowManager) getSystemService(WINDOW_SERVICE);
 			view = new GioView(this);
+			// círculo verde de feedback: aparece enquanto o dedo está na
+			// faixa de drag (toques ali são consumidos pelo Java e nunca
+			// chegam ao Go — sem isso o usuário não vê que acertou a área)
+			circView = new View(this) {
+				private final android.graphics.Paint p = new android.graphics.Paint();
+				{
+					p.setColor(0xAA30D040);
+					p.setAntiAlias(true);
+					setWillNotDraw(false); // View sem background não recebe onDraw
+				}
+				@Override protected void onDraw(android.graphics.Canvas c) {
+					c.drawCircle(getWidth() / 2f, getHeight() / 2f, getWidth() / 2f, p);
+				}
+			};
+			circParams = new WindowManager.LayoutParams(1, 1,
+				Build.VERSION.SDK_INT >= 26
+					? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+					: WindowManager.LayoutParams.TYPE_PHONE,
+				WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+					| WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+				PixelFormat.TRANSLUCENT);
+			circParams.gravity = Gravity.TOP | Gravity.LEFT;
 			android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-			int w = (int) (dm.widthPixels * 0.92f);
+			// largura = a da janela principal (ovl.size, gravado pelo Go):
+			// os dois lados usam escala w/275 → player em tamanho idêntico.
+			// Movimenta só na vertical; a horizontal fica centralizada.
+			int w = mainWidth(dm.widthPixels);
 			int h = heightFor(w);
 			int type = Build.VERSION.SDK_INT >= 26
 				? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -130,7 +158,7 @@ public class OverlayService extends Service {
 			view.resume();
 			view.setOnTouchListener(new View.OnTouchListener() {
 				private float downX, downY;
-				private int startX, startY;
+				private int startY;
 				private boolean dragging;
 				private long downAt;
 				private float upX, upY;
@@ -141,13 +169,14 @@ public class OverlayService extends Service {
 					case MotionEvent.ACTION_DOWN:
 						if (ev.getY() > DRAG_PX) return false;
 						downX = ev.getRawX(); downY = ev.getRawY();
-						startX = params.x; startY = params.y;
+						startY = params.y;
 						downAt = System.currentTimeMillis();
 						dragging = true;
+						showCircle(ev.getRawX(), ev.getRawY());
 						return true;
 					case MotionEvent.ACTION_MOVE:
 						if (!dragging) return false;
-						params.x = startX + (int) (ev.getRawX() - downX);
+						// só vertical: a janela é centralizada na horizontal
 						params.y = startY + (int) (ev.getRawY() - downY);
 						wm.updateViewLayout(view, params);
 						return true;
@@ -172,6 +201,7 @@ public class OverlayService extends Service {
 							}
 						}
 						dragging = false;
+						hideCircle();
 						return true;
 					}
 					return false;
@@ -182,6 +212,44 @@ public class OverlayService extends Service {
 			starting = false;
 			stopSelf();
 		}
+	}
+
+	// mostra/oculta o círculo verde de feedback no ponto do toque
+	private void showCircle(float rawX, float rawY) {
+		hideCircle();
+		if (wm == null || circView == null || circParams == null) return;
+		int d = (int) (getResources().getDisplayMetrics().widthPixels * 0.208f);
+		circParams.width = d;
+		circParams.height = d;
+		circParams.x = (int) rawX - d / 2;
+		// rawY é coord de tela; params.y é relativo à área abaixo da status
+		// bar — descobre a origem real pela posição do view na tela
+		int[] loc = new int[2];
+		view.getLocationOnScreen(loc);
+		circParams.y = (int) rawY - d / 2 - (loc[1] - params.y);
+		wm.addView(circView, circParams);
+	}
+
+	private void hideCircle() {
+		if (circView != null && wm != null) {
+			try { wm.removeView(circView); } catch (Throwable ignored) {}
+		}
+	}
+
+	// largura do overlay = largura da janela principal (ovl.size "L A"
+	// gravado pelo Go a cada frame). Sem o arquivo, usa a tela inteira.
+	private int mainWidth(int displayW) {
+		try {
+			String s = new String(java.nio.file.Files.readAllBytes(
+				new File(getFilesDir(), SIZE).toPath())).trim();
+			int sp = s.indexOf(' ');
+			if (sp > 0) {
+				int w = Integer.parseInt(s.substring(0, sp));
+				// nunca menor que a tela: o overlay deve ir de lado a lado
+				if (w > 100) return Math.max(w, displayW);
+			}
+		} catch (Throwable ignored) {}
+		return displayW;
 	}
 
 	// altura da janela em px: strip + barra compacta ou player completo
@@ -215,12 +283,24 @@ public class OverlayService extends Service {
 					cleanup();
 					return;
 				}
+				// se a janela principal mudou de tamanho (ex.: botão 2x),
+				// o overlay acompanha — mesma largura = mesmo desenho
+				if (params != null && view != null) {
+					int w = mainWidth(getResources().getDisplayMetrics().widthPixels);
+					int h = heightFor(w);
+					if (w != params.width || h != params.height) {
+						params.width = w;
+						params.height = h;
+						try { wm.updateViewLayout(view, params); } catch (Throwable ignored) {}
+					}
+				}
 				poller.postDelayed(this, 500);
 			}
 		}, 500);
 	}
 
 	private void cleanup() {
+		hideCircle();
 		try {
 			if (view != null) {
 				view.destroy();

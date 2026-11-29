@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"strconv"
 
 	"gioui.org/app"
 	"gioui.org/f32"
@@ -64,6 +65,30 @@ func writeMainReady() {
 	_ = os.WriteFile(mainReadyPath(), []byte("1"), 0o644)
 }
 
+// ovlSizePath é o arquivo-sinal com o tamanho em px da janela principal
+// ("L A"): o OverlayService usa a largura para dimensionar o overlay —
+// como os dois lados derivam a escala de w/275, larguras iguais rendem
+// o player em tamanho idêntico ao original.
+func ovlSizePath() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = "/tmp"
+	}
+	return filepath.Join(home, "ovl.size")
+}
+
+var ovlSizeW, ovlSizeH int
+
+// writeOvlSize grava o tamanho da winMain quando muda (chamada a cada
+// frame — o cache evita reescrever o arquivo).
+func writeOvlSize(w, h int) {
+	if !androidUI() || (w == ovlSizeW && h == ovlSizeH) {
+		return
+	}
+	ovlSizeW, ovlSizeH = w, h
+	_ = os.WriteFile(ovlSizePath(), []byte(strconv.Itoa(w)+" "+strconv.Itoa(h)), 0o644)
+}
+
 // toggleOverlay alterna a flag que controla o overlay: o ticker sincroniza
 // ovlWin com a existência do arquivo, e o serviço Java cria/remove a view.
 // Não há Perform(ActionClose) no Android.
@@ -119,7 +144,7 @@ func (ui *uiState) ovlLoop(w *app.Window) {
 	}
 }
 
-// layoutOvl desenha o mini-player: faixa de arrasto no topo (30px físicos
+// layoutOvl desenha o mini-player: faixa de arrasto no topo (36px físicos
 // reservados — o Java move a janela quando o toque começa nela) e a barra
 // de transporte 275x18 escalada para a largura toda.
 func (ui *uiState) layoutOvl(gtx layout.Context, e app.FrameEvent) {
@@ -138,10 +163,10 @@ func (ui *uiState) layoutOvl(gtx layout.Context, e app.FrameEvent) {
 
 	op.Affine(f32.Affine2D{}.Scale(f32.Pt(0, 0), f32.Pt(s, s))).Add(gtx.Ops)
 
-	// faixa de arrasto: 30px físicos => 30/s lógicos. O clear do surface é
-	// branco opaco — preenchemos a faixa com o topo do sprite MAIN para
-	// não aparecer uma barra branca sobre o player.
-	strip := int(float32(30) / s)
+	// faixa de arrasto: 36px físicos (DRAG_PX do Java) => 36/s lógicos.
+	// O clear do surface é branco opaco — preenchemos a faixa com o topo
+	// do sprite MAIN para não aparecer uma barra branca sobre o player.
+	strip := int(float32(36) / s)
 	stripSrc := strip
 	if stripSrc > 107 {
 		stripSrc = 107

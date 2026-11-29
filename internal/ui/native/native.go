@@ -778,6 +778,15 @@ func dragAreaX11(gtx layout.Context, r image.Rectangle, sc *shadeClk, tag event.
 	clipStack := clip.Rect(r).Push(gtx.Ops)
 	event.Op(gtx.Ops, tag)
 	clipStack.Pop()
+	// Android: círculo verde no ponto pressionado — mostra visualmente
+	// quando o dedo atinge a área de drag (alvo do long-press do shade).
+	if androidUI() && sc != nil && sc.pressed {
+		cx, cy := sc.pressPos.X, sc.pressPos.Y
+		const rad = float32(26)
+		box := image.Rect(int(cx-rad), int(cy-rad), int(cx+rad), int(cy+rad))
+		paint.FillShape(gtx.Ops, color.NRGBA{R: 0x30, G: 0xD0, B: 0x40, A: 0xAA},
+			clip.Ellipse(box).Op(gtx.Ops))
+	}
 	for {
 		ev, ok := gtx.Event(pointer.Filter{
 			Target: tag,
@@ -800,6 +809,9 @@ func dragAreaX11(gtx layout.Context, r image.Rectangle, sc *shadeClk, tag event.
 			// no Android (touch) Buttons vem 0 — tratar como primário
 			primary := e.Buttons == pointer.ButtonPrimary || (androidUI() && e.Buttons == 0)
 			if primary {
+				if sc != nil {
+					sc.pressed = true
+				}
 				if sc != nil && sc.dblClick(e.Position) {
 					sc.flip()
 					sc.holdCancel()
@@ -833,6 +845,7 @@ func dragAreaX11(gtx layout.Context, r image.Rectangle, sc *shadeClk, tag event.
 		case pointer.Release:
 			if sc != nil {
 				sc.holdCancel()
+				sc.pressed = false
 			}
 			if dragActive {
 				dragActive = false
@@ -842,6 +855,7 @@ func dragAreaX11(gtx layout.Context, r image.Rectangle, sc *shadeClk, tag event.
 		case pointer.Cancel:
 			if sc != nil {
 				sc.holdCancel()
+				sc.pressed = false
 			}
 			/* Cancel: mantém ativo — o C encerra ao soltar o botão. */
 		}
@@ -860,6 +874,7 @@ type shadeClk struct {
 	pressY     float32     // Y do último Press (drag→shade no Android)
 	pressPos   f32.Point   // posição do último Press (cancelar long-press)
 	shadeFired bool
+	pressed    bool // pointer pressionado na área (highlight verde no Android)
 	post       func(func())     // executa no loop de eventos (timer do long-press)
 	holdTimer  *time.Timer
 	holdGen    atomic.Uint64 // geração do press atual (invalida timers antigos)
@@ -1267,6 +1282,7 @@ func Run(p *player.Player, musicDirs []string) error {
 				// (o rendezvous Gio é FIFO, sem identidade).
 				writeMainReady()
 			}
+			writeOvlSize(e.Size.X, e.Size.Y)
 			gtx := app.NewContext(&ops, e)
 			if androidUI() {
 				ui.layoutAndroid(gtx, e)
