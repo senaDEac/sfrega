@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"gioui.org/app"
 	"gioui.org/f32"
@@ -74,6 +76,61 @@ func androidImportMedia(pl *plw) {
 		pl.addDir(d)
 		pl.addTracks(audioFilesInDir(d))
 	}
+}
+
+// pickReqPath/pickedPath são os flags do seletor SAF: o Go grava
+// pickreq.flag; a GioActivity abre o picker e grava picked.txt com os
+// caminhos copiados para filesDir/imported.
+func pickReqPath() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, "pickreq.flag")
+}
+
+func pickedPath() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, "picked.txt")
+}
+
+var pickPoll atomic.Bool
+
+// waitPicked aguarda picked.txt (gravado pela Activity após o usuário
+// escolher arquivos) e adiciona as faixas à playlist principal.
+func (ui *uiState) waitPicked() {
+	if !pickPoll.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer pickPoll.Store(false)
+		deadline := time.Now().Add(120 * time.Second)
+		for time.Now().Before(deadline) {
+			if b, err := os.ReadFile(pickedPath()); err == nil {
+				_ = os.Remove(pickedPath())
+				var files []string
+				for _, ln := range strings.Split(string(b), "\n") {
+					if ln = strings.TrimSpace(ln); ln != "" {
+						files = append(files, ln)
+					}
+				}
+				if len(files) > 0 {
+					ui.plMain.addTracks(files)
+					ui.mu.Lock()
+					open := ui.plMain.plOpen
+					ui.mu.Unlock()
+					if !open {
+						ui.plMain.toggle()
+					}
+					return
+				}
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+	}()
 }
 
 // wallImg é o wallpaper exportado pela GioActivity (filesDir/wallpaper.jpg).

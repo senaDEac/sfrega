@@ -45,6 +45,10 @@ func (ui *uiState) layoutMain(gtx layout.Context) {
 	if ui.spriteBtn(gtx, &ui.btnClose, "TITLEBAR", R(264, 3, 9, 9), R(18, 0, 9, 9), R(18, 9, 9, 9)) {
 		ui.winMain.Perform(system.ActionClose)
 	}
+	if androidUI() {
+		shadeCloseZone(gtx, R(262, 0, 13, 11), &ui.shadeMain, &ui.tagShadeClose,
+			func() { ui.winMain.Perform(system.ActionClose) })
+	}
 
 	// ---- clutter bar (decorativo) ----
 	ui.spr(gtx, "TITLEBAR", R(304, 0, 8, 8), R(10, 22, 8, 8))
@@ -145,6 +149,10 @@ func (ui *uiState) shadeBar(gtx layout.Context, r image.Rectangle) {
 	if ui.spriteBtn(gtx, &ui.btnClose, "TITLEBAR", R(261, 3, 12, 12),
 		R(18, 0, 9, 9), R(18, 9, 9, 9)) {
 		ui.winMain.Perform(system.ActionClose)
+	}
+	if androidUI() {
+		shadeCloseZone(gtx, R(259, 0, 16, 18), &ui.shadeMain, &ui.tagShadeClose,
+			func() { ui.winMain.Perform(system.ActionClose) })
 	}
 
 }

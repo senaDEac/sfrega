@@ -164,6 +164,7 @@ type uiState struct {
 	btnEQ, btnPL                                 uibtn
 	btnShuf, btnRep                              uibtn
 	btnGenex, btnGenex2                          uibtn
+	tagShadeClose                                event.Tag // zona close c/ esquema do drag (Android)
 	volDrag, balDrag, posDrag                    fader
 
 	// overlay (Android): widgets próprios — o loop do overlay corre
@@ -862,6 +863,64 @@ func dragAreaX11(gtx layout.Context, r image.Rectangle, sc *shadeClk, tag event.
 	}
 }
 
+// shadeCloseZone é a variante Android do dragAreaX11 para a zona do botão
+// fechar (e arredores): círculo verde no press, long-press de 3s alterna o
+// shade (e suprime o fechamento); toque rápido executa onClose.
+// Deve ser registrada DEPOIS do spriteBtn do fechar para capturar os eventos.
+func shadeCloseZone(gtx layout.Context, r image.Rectangle, sc *shadeClk, tag event.Tag, onClose func()) {
+	if r.Empty() {
+		return
+	}
+	clipStack := clip.Rect(r).Push(gtx.Ops)
+	event.Op(gtx.Ops, tag)
+	clipStack.Pop()
+	if sc.pressed {
+		cx, cy := sc.pressPos.X, sc.pressPos.Y
+		const rad = float32(26)
+		box := image.Rect(int(cx-rad), int(cy-rad), int(cx+rad), int(cy+rad))
+		paint.FillShape(gtx.Ops, color.NRGBA{R: 0x30, G: 0xD0, B: 0x40, A: 0xAA},
+			clip.Ellipse(box).Op(gtx.Ops))
+	}
+	for {
+		ev, ok := gtx.Event(pointer.Filter{
+			Target: tag,
+			Kinds:  pointer.Press | pointer.Drag | pointer.Release | pointer.Cancel,
+		})
+		if !ok {
+			break
+		}
+		e, ok := ev.(pointer.Event)
+		if !ok {
+			continue
+		}
+		switch e.Kind {
+		case pointer.Press:
+			sc.pressPos = e.Position
+			sc.pressed = true
+			sc.zMoved = false
+			sc.zPrimary = e.Buttons == pointer.ButtonPrimary || e.Buttons == 0
+			if sc.zPrimary {
+				sc.holdArm()
+			}
+		case pointer.Drag:
+			if dx := e.Position.X - sc.pressPos.X; dx > 12 || dx < -12 ||
+				e.Position.Y-sc.pressPos.Y > 12 || e.Position.Y-sc.pressPos.Y < -12 {
+				sc.holdCancel()
+				sc.zMoved = true
+			}
+		case pointer.Release:
+			sc.holdCancel()
+			sc.pressed = false
+			if sc.zPrimary && !sc.zMoved && !sc.holdFired && onClose != nil {
+				onClose()
+			}
+		case pointer.Cancel:
+			sc.holdCancel()
+			sc.pressed = false
+		}
+	}
+}
+
 // shadeClk detecta duplo-clique e long-press numa área de título (dentro
 // de dragAreaX11) e alterna o "winshade" (janela reduzida à barra).
 // Um por janela.
@@ -878,6 +937,9 @@ type shadeClk struct {
 	post       func(func())     // executa no loop de eventos (timer do long-press)
 	holdTimer  *time.Timer
 	holdGen    atomic.Uint64 // geração do press atual (invalida timers antigos)
+	holdFired  bool          // long-press disparou neste press (zona close suprime o clique)
+	zMoved     bool          // drag >12px na zona close
+	zPrimary   bool          // press primário na zona close
 }
 
 // flip alterna o shade (chamado no loop de eventos).
@@ -891,6 +953,7 @@ func (sc *shadeClk) flip() {
 
 // holdArm arma o timer de long-press (3s parado = alterna shade).
 func (sc *shadeClk) holdArm() {
+	sc.holdFired = false
 	gen := sc.holdGen.Add(1)
 	if sc.holdTimer != nil {
 		sc.holdTimer.Stop()
@@ -900,7 +963,10 @@ func (sc *shadeClk) holdArm() {
 			return
 		}
 		if sc.post != nil {
-			sc.post(sc.flip)
+			sc.post(func() {
+				sc.holdFired = true
+				sc.flip()
+			})
 		}
 	})
 }
@@ -2089,6 +2155,11 @@ func (ui *uiState) specColor(spec *spectrum.Spec, i, n int, v float32) color.NRG
 func (ui *uiState) eject() {
 	go func() {
 		if androidUI() {
+			if p := pickReqPath(); p != "" {
+				_ = os.WriteFile(p, []byte("1"), 0o644)
+				ui.waitPicked()
+				return
+			}
 			androidImportMedia(ui.plMain)
 			ui.mu.Lock()
 			open := ui.plMain.plOpen

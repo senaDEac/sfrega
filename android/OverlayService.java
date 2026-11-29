@@ -38,6 +38,8 @@ public class OverlayService extends Service {
 	private GioView view;
 	private WindowManager.LayoutParams params;
 	private Handler poller;
+	private long lastPickMtime;
+	private boolean appHidden;
 	private boolean starting;
 	// main.ready precisa ser DESTE processo: um arquivo velho de run
 	// anterior não pode liberar a criação da view (race do rendezvous)
@@ -200,7 +202,8 @@ public class OverlayService extends Service {
 						return true;
 					case MotionEvent.ACTION_UP:
 					case MotionEvent.ACTION_CANCEL:
-						if (dragging) {
+						if (!dragging) return false;
+						{
 							// toque rápido sem arraste: duplo-toque na faixa
 							// alterna shade/normal (arquivo ovl.full)
 							long now = System.currentTimeMillis();
@@ -298,8 +301,30 @@ public class OverlayService extends Service {
 		poller.postDelayed(new Runnable() {
 			@Override public void run() {
 				if (!new File(getFilesDir(), FLAG).exists()) {
+					// overlay desligado: se tínhos mandado o app p/ trás,
+					// traz de volta (vice-versa do comportamento abaixo)
+					if (appHidden) {
+						appHidden = false;
+						try {
+							Intent ri = new Intent(OverlayService.this, GioActivity.class);
+							ri.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+								| Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+							startActivity(ri);
+						} catch (Throwable ignored) {}
+					}
 					cleanup();
 					return;
+				}
+				// overlay ligado: esconde a janela do app (vai p/ recents,
+				// como o botão home) — a winMain não morre, só fica oculta;
+				// o Go segue rodando e o overlay continua flutuando.
+				if (!appHidden) {
+					try {
+						if (GioActivity.inst != null
+							&& GioActivity.inst.moveTaskToBack(true)) {
+							appHidden = true;
+						}
+					} catch (Throwable ignored) {}
 				}
 				// se a janela principal mudou de tamanho (ex.: botão 2x),
 				// o overlay acompanha — mesma largura = mesmo desenho
@@ -320,6 +345,18 @@ public class OverlayService extends Service {
 						params.height = h;
 						try { wm.updateViewLayout(view, params); } catch (Throwable ignored) {}
 					}
+				}
+				// pedido de seletor de arquivos (botão eject): traz a
+				// Activity p/ frente — ela abre o picker e grava picked.txt
+				java.io.File pr = new java.io.File(getFilesDir(), "pickreq.flag");
+				if (pr.exists() && pr.lastModified() != lastPickMtime) {
+					lastPickMtime = pr.lastModified();
+					try {
+						Intent pi = new Intent(OverlayService.this, GioActivity.class);
+						pi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+						startActivity(pi);
+						appHidden = false; // picker precisa do app visível
+					} catch (Throwable ignored) {}
 				}
 				poller.postDelayed(this, 500);
 			}

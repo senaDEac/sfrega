@@ -80,19 +80,97 @@ old = "setContentView(layer);"
 add = """setContentView(layer);
 		getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0)); layer.setBackgroundColor(0); view.setBackgroundColor(0);"""
 assert old in s, "setContentView nao achado"
-open(p, "w").write(s.replace(old, add, 1))
+s = s.replace(old, add, 1)
+old = "view.destroy();"
+add = "inst = null; view.destroy();"
+assert old in s, "onDestroy nao achado"
+s = s.replace(old, add, 1)
+open(p, "w").write(s)
 PY
 python3 - "$WORK/src/org/gioui/GioActivity.java" <<'PY2'
 import sys
 p = sys.argv[1]
 s = open(p).read()
+old = "public final class GioActivity extends Activity {"
+add = """public final class GioActivity extends Activity {
+	public static GioActivity inst; // p/ OverlayService mandar p/ trás"""
+assert old in s, "classe nao achada"
+s = s.replace(old, add, 1)
 old = "super.onCreate(state);"
 add = """super.onCreate(state);
+		inst = this;
 		if (android.os.Build.VERSION.SDK_INT >= 33) { requestPermissions(new String[]{"android.permission.READ_MEDIA_AUDIO", "android.permission.POST_NOTIFICATIONS"}, 1); } else { requestPermissions(new String[]{"android.permission.READ_EXTERNAL_STORAGE"}, 1); }
 		new android.os.Handler(android.os.Looper.getMainLooper()).post(new java.lang.Runnable() { public void run() { org.gioui.OverlayService.maybeStart(GioActivity.this); if (!new java.io.File(getFilesDir(),"wallcolors.txt").exists()) { try { android.app.WallpaperManager _wm = android.app.WallpaperManager.getInstance(GioActivity.this); android.app.WallpaperColors _wc = _wm.getWallpaperColors(android.app.WallpaperManager.FLAG_SYSTEM); if (_wc == null) { try { java.io.FileOutputStream _e2=new java.io.FileOutputStream(new java.io.File(getFilesDir(),"wallnull.txt")); _e2.write("null".getBytes()); _e2.close(); } catch (Throwable _x) {} } else { android.graphics.Color _c1=_wc.getPrimaryColor(), _c2=_wc.getSecondaryColor(); android.graphics.Color _c3 = android.os.Build.VERSION.SDK_INT>=31 ? _wc.getTertiaryColor() : _c2; StringBuilder _sb=new StringBuilder(); _sb.append((int)(_c1.red()*255)).append(",").append((int)(_c1.green()*255)).append(",").append((int)(_c1.blue()*255)).append("\\n"); _sb.append((int)(_c2.red()*255)).append(",").append((int)(_c2.green()*255)).append(",").append((int)(_c2.blue()*255)).append("\\n"); _sb.append((int)(_c3.red()*255)).append(",").append((int)(_c3.green()*255)).append(",").append((int)(_c3.blue()*255)).append("\\n"); java.io.FileOutputStream _fos=new java.io.FileOutputStream(new java.io.File(getFilesDir(),"wallcolors.txt")); _fos.write(_sb.toString().getBytes()); _fos.close(); } } catch (Throwable _t) { try { java.io.FileOutputStream _e=new java.io.FileOutputStream(new java.io.File(getFilesDir(),"wallerr.txt")); _e.write((_t.toString()+"\\n").getBytes()); _e.close(); } catch (Throwable _x) {} } } new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this, 500); } });"""
 assert old in s, "super.onCreate nao achado"
 open(p, "w").write(s.replace(old, add, 1))
 PY2
+python3 - "$WORK/src/org/gioui/GioActivity.java" <<'PY3'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+# checkPickReq dentro do runnable de 500ms (antes do reagendamento)
+old = "new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this, 500); } });"
+assert old in s, "ponto do runnable nao achado"
+s = s.replace(old, "checkPickReq(); " + old, 1)
+# metodos do seletor SAF antes do } final da classe
+methods = '''
+	private void checkPickReq() {
+		java.io.File f = new java.io.File(getFilesDir(), "pickreq.flag");
+		if (f.exists() && f.delete()) launchPicker();
+	}
+
+	private void launchPicker() {
+		try {
+			android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
+			i.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+			i.setType("audio/*");
+			i.putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE, true);
+			startActivityForResult(i, 777);
+		} catch (Throwable t) { t.printStackTrace(); }
+	}
+
+	@Override protected void onActivityResult(int req, int res, android.content.Intent data) {
+		super.onActivityResult(req, res, data);
+		if (req != 777 || res != RESULT_OK || data == null) return;
+		new Thread(new Runnable() { public void run() {
+			try {
+				java.util.ArrayList<android.net.Uri> uris = new java.util.ArrayList<>();
+				if (data.getClipData() != null) {
+					for (int i = 0; i < data.getClipData().getItemCount(); i++)
+						uris.add(data.getClipData().getItemAt(i).getUri());
+				} else if (data.getData() != null) {
+					uris.add(data.getData());
+				}
+				java.io.File dir = new java.io.File(getFilesDir(), "imported");
+				dir.mkdirs();
+				StringBuilder sb = new StringBuilder();
+				for (int i = 0; i < uris.size(); i++) {
+					android.net.Uri u = uris.get(i);
+					java.io.InputStream in = null;
+					try { in = getContentResolver().openInputStream(u); } catch (Throwable ignored) {}
+					if (in == null) continue;
+					String name = u.getLastPathSegment();
+					if (name == null || name.isEmpty()) name = "track";
+					name = name.replaceAll("[^A-Za-z0-9._-]", "_") + "_" + i + "_" + System.currentTimeMillis();
+					java.io.File out = new java.io.File(dir, name);
+					java.io.FileOutputStream fos = new java.io.FileOutputStream(out);
+					byte[] buf = new byte[65536]; int n;
+					while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
+					fos.close(); in.close();
+					sb.append(out.getAbsolutePath()).append("\\n");
+				}
+				java.io.FileOutputStream pf = new java.io.FileOutputStream(new java.io.File(getFilesDir(), "picked.txt"));
+				pf.write(sb.toString().getBytes()); pf.close();
+			} catch (Throwable t) { t.printStackTrace(); }
+		}}).start();
+	}
+}
+'''
+t = s.rstrip()
+assert t.endswith("}"), "fim de classe nao achado"
+s = t[: t.rfind("}")] + methods
+open(p, "w").write(s)
+PY3
 javac --release 8 -nowarn -cp "$AJ" -d "$WORK/classes" "$WORK"/src/org/gioui/*.java
 "$BT/d8" --lib "$AJ" --output "$WORK/dex" "$WORK"/classes/org/gioui/*.class
 
