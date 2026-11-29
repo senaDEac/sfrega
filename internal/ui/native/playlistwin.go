@@ -81,18 +81,24 @@ type plw struct {
 	plGenreScroll    float32
 	plGenreScrollAcc float32
 	plGenreMax       float32
+	plGenreWheelSkip image.Rectangle // área onde a roda não rola as linhas (box de favoritos)
 
 	// box de Favoritos no topo do painel GENRE (janela Radio)
-	genreFavBtns  []uibtn
-	favResize     uibtn
-	favResizeOn   bool
-	favResizeW0   int
-	favResizeH0   int
-	favPendOk     bool
-	favPendT      time.Time
-	favPendX      int
-	favPendY      int
-	favPendP      radioPick
+	genreFavBtns []uibtn
+	favResize    uibtn
+	favResizeOn  bool
+	favResizeW0  int
+	favResizeH0  int
+	favPendOk    bool
+	favPendT     time.Time
+	favPendX     int
+	favPendY     int
+	favPendP     radioPick
+	favScrollX   float32 // pan da canvas de favoritos (px)
+	favScrollY   float32
+	favPosMig    bool  // migrou pos(legado)→pospx uma vez
+	favBarV      uibtn // scrollbar vertical do box
+	favBarH      uibtn // scrollbar horizontal do box
 
 	plArtistOpen      bool
 	plArtistExpand    string

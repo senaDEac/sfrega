@@ -34,7 +34,8 @@ type radioPlEntry struct {
 	Guide    string      `json:"guide,omitempty"` // GuideId TuneIn (resolve ao tocar)
 	Desc     string      `json:"desc,omitempty"`
 	Subtitle string      `json:"subtitle,omitempty"`
-	Pos      *[2]float32 `json:"pos,omitempty"` // posição livre no box de Favoritos (fração 0..1)
+	Pos      *[2]float32 `json:"pos,omitempty"`   // legado: fração do span do box (migra p/ pospx)
+	PosPx    *[2]float32 `json:"pospx,omitempty"` // posição em px na canvas fixa de favoritos
 }
 
 // radioPick é a estação neutra usada pelo balão (catálogo ou busca).
@@ -828,6 +829,28 @@ func (pl *plw) plRadioGroupPanel(gtx layout.Context, winW, botY int) int {
 			favBoxH = favPadY*2 + favIconSz
 		}
 	}
+	// canvas fixa de favoritos: as posições dos ícones são em px nesta
+	// grade — resize de janela/box NUNCA move nenhum ícone; o que
+	// excede a área visível é alcançado pelas scrollbars do box.
+	const (
+		favCanvasW = 560
+		favCanvasH = 640
+	)
+	// grade automática antiga (sem override): referência só para a
+	// migração única de posições salvas como fração do span antigo
+	boxWAuto := winW - 41
+	if boxWAuto < 120 {
+		boxWAuto = 120
+	}
+	favPerRowAuto := (boxWAuto - 2*favPadX) / favCellW
+	if favPerRowAuto < 1 {
+		favPerRowAuto = 1
+	}
+	favRowsAuto := (len(favs) + favPerRowAuto - 1) / favPerRowAuto
+	if favRowsAuto < 2 {
+		favRowsAuto = 2
+	}
+	favBoxHAuto := favPadY*2 + favRowsAuto*favCellW
 
 	type row struct {
 		entry bool
@@ -892,54 +915,121 @@ func (pl *plw) plRadioGroupPanel(gtx layout.Context, winW, botY int) int {
 	panel := image.Rect(12, areaTop, winW-23, areaTop+gH)
 	fillRect(gtx.Ops, panel, pl.plBgColor())
 	cs := clip.Rect(panel).Push(gtx.Ops)
-	pl.plGenreWheel(gtx, panel)
 
 	// ---- box de Favoritos: borda branca 1px, cantos arredondados ----
 	// rola junto com as linhas (contentY = favBoxH + linhas - scroll)
+	sy := int(pl.plGenreScroll)
+	boxR := image.Rect(14, areaTop+1-sy, 14+boxW, areaTop+favBoxH-1-sy)
+	pl.plGenreWheelSkip = boxR.Inset(1)
+	pl.plGenreWheel(gtx, panel)
 	{
-		sy := int(pl.plGenreScroll)
-		boxR := image.Rect(14, areaTop+1-sy, 14+boxW, areaTop+favBoxH-1-sy)
 		white := color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
 		paint.FillShape(gtx.Ops, white, clip.UniformRRect(boxR, 8).Op(gtx.Ops))
 		// interior na cor do painel = transparente
 		paint.FillShape(gtx.Ops, pl.plBgColor(),
 			clip.UniformRRect(boxR.Inset(1), 7).Op(gtx.Ops))
-		// área útil para posicionar os ícones (dentro do padding)
-		gridX := boxR.Min.X + favPadX
-		gridY := boxR.Min.Y + favPadY
-		spanX := boxW - 2*favPadX - favIconSz
-		spanY := favBoxH - 2*favPadY - favIconSz
-		if spanX < 0 {
-			spanX = 0
+		// roda do mouse sobre o box rola a canvas de favoritos
+		{
+			wcs := clip.Rect(boxR.Inset(1)).Push(gtx.Ops)
+			event.Op(gtx.Ops, &plFavWheelTag)
+			wcs.Pop()
+			for {
+				ev, ok := gtx.Event(pointer.Filter{
+					Target:  &plFavWheelTag,
+					Kinds:   pointer.Scroll,
+					ScrollX: pointer.ScrollRange{Min: -1 << 30, Max: 1 << 30},
+					ScrollY: pointer.ScrollRange{Min: -1 << 30, Max: 1 << 30},
+				})
+				if !ok {
+					break
+				}
+				e, ok := ev.(pointer.Event)
+				if !ok {
+					continue
+				}
+				pl.favScrollX += e.Scroll.X * wheelMul
+				pl.favScrollY += e.Scroll.Y * wheelMul
+			}
 		}
-		if spanY < 0 {
-			spanY = 0
+		// migração única: pos (fração do span antigo) → pospx (px na
+		// canvas fixa), usando a grade automática como referência
+		if !pl.favPosMig {
+			pl.favPosMig = true
+			spanXA := boxWAuto - 2*favPadX - favIconSz
+			spanYA := favBoxHAuto - 2*favPadY - favIconSz
+			if spanXA < 0 {
+				spanXA = 0
+			}
+			if spanYA < 0 {
+				spanYA = 0
+			}
+			for i := range favs {
+				e := &favs[i]
+				if e.PosPx == nil && e.Pos != nil {
+					e.PosPx = &[2]float32{
+						e.Pos[0] * float32(spanXA),
+						e.Pos[1] * float32(spanYA),
+					}
+					e.Pos = nil
+				}
+			}
+			saveRadioPls()
 		}
+		// posição em px na canvas fixa (independe de qualquer tamanho)
 		posXY := func(e *radioPlEntry) (int, int) {
-			return gridX + int(e.Pos[0]*float32(spanX)),
-				gridY + int(e.Pos[1]*float32(spanY))
+			return int(e.PosPx[0]), int(e.PosPx[1])
 		}
+		// viewport visível da canvas dentro do box (px)
+		viewW := boxW - 2*favPadX
+		viewH := favBoxH - 2*favPadY
+		maxSX := favCanvasW - viewW
+		if maxSX < 0 {
+			maxSX = 0
+		}
+		maxSY := favCanvasH - viewH
+		if maxSY < 0 {
+			maxSY = 0
+		}
+		if pl.favScrollX > float32(maxSX) {
+			pl.favScrollX = float32(maxSX)
+		}
+		if pl.favScrollX < 0 {
+			pl.favScrollX = 0
+		}
+		if pl.favScrollY > float32(maxSY) {
+			pl.favScrollY = float32(maxSY)
+		}
+		if pl.favScrollY < 0 {
+			pl.favScrollY = 0
+		}
+		// origem da canvas na tela (dentro do padding do box)
+		gridX := boxR.Min.X + favPadX + int(pl.favScrollX)*-1
+		gridY := boxR.Min.Y + favPadY + int(pl.favScrollY)*-1
 		// centros dos ícones já posicionados (auto-layout desvia deles)
 		type fctr struct{ x, y int }
 		var fixed []fctr
 		for i := range favs {
-			if favs[i].Pos != nil {
+			if favs[i].PosPx != nil {
 				x, y := posXY(&favs[i])
 				fixed = append(fixed, fctr{x + favIconSz/2, y + favIconSz/2})
 			}
 		}
 		autoIdx := 0
-		maxRw := (favBoxH - 2*favPadY) / favCellW
-		if maxRw < 1 {
-			maxRw = 1
+		favPerRowC := (favCanvasW - 2*favPadX) / favCellW
+		if favPerRowC < 1 {
+			favPerRowC = 1
+		}
+		maxRwC := (favCanvasH - 2*favPadY) / favCellW
+		if maxRwC < 1 {
+			maxRwC = 1
 		}
 		autoPos := func() (int, int) {
-			for try := 0; try < favPerRow*maxRw*4+8; try++ {
-				col := autoIdx % favPerRow
-				rw := (autoIdx / favPerRow) % maxRw
+			for try := 0; try < favPerRowC*maxRwC*4+8; try++ {
+				col := autoIdx % favPerRowC
+				rw := (autoIdx / favPerRowC) % maxRwC
 				autoIdx++
-				ix := gridX + col*favCellW + (favCellW-favIconSz)/2
-				iy := gridY + rw*favCellW + (favCellW-favIconSz)/2
+				ix := col*favCellW + (favCellW-favIconSz)/2
+				iy := rw*favCellW + (favCellW-favIconSz)/2
 				cx, cy := ix+favIconSz/2, iy+favIconSz/2
 				occupied := false
 				for _, f := range fixed {
@@ -959,33 +1049,35 @@ func (pl *plw) plRadioGroupPanel(gtx layout.Context, winW, botY int) int {
 					return ix, iy
 				}
 			}
-			return gridX, gridY
+			return 0, 0
 		}
+		// ícones clipados ao interior do box
+		iclip := clip.Rect(boxR.Inset(1)).Push(gtx.Ops)
 		for i := range favs {
 			e := &favs[i]
 			bx, by := 0, 0
-			if e.Pos != nil {
+			if e.PosPx != nil {
 				bx, by = posXY(e)
 			} else {
 				bx, by = autoPos()
 			}
 			b := &pl.genreFavBtns[i]
-			// durante o arrasto o ícone segue o ponteiro
+			// durante o arrasto o ícone segue o ponteiro (px na canvas)
 			ix := bx + int(b.dragDX)
 			iy := by + int(b.dragDY)
-			if ix < gridX {
-				ix = gridX
+			if ix < 0 {
+				ix = 0
 			}
-			if iy < gridY {
-				iy = gridY
+			if iy < 0 {
+				iy = 0
 			}
-			if ix > gridX+spanX {
-				ix = gridX + spanX
+			if ix > favCanvasW-favIconSz {
+				ix = favCanvasW - favIconSz
 			}
-			if iy > gridY+spanY {
-				iy = gridY + spanY
+			if iy > favCanvasH-favIconSz {
+				iy = favCanvasH - favIconSz
 			}
-			ir := image.Rect(ix, iy, ix+favIconSz, iy+favIconSz)
+			ir := image.Rect(gridX+ix, gridY+iy, gridX+ix+favIconSz, gridY+iy+favIconSz)
 			st := radioStation{Icon: e.Icon, Name: e.Name}
 			if img := radioIcon(st); img != nil {
 				blit(gtx, img, ir)
@@ -1010,13 +1102,10 @@ func (pl *plw) plRadioGroupPanel(gtx layout.Context, winW, botY int) int {
 				}
 			})
 			if b.released && b.moved {
-				// soltou após arrastar: grava a posição livre (fração)
-				if spanX > 0 && spanY > 0 {
-					fx := float32(ix-gridX) / float32(spanX)
-					fy := float32(iy-gridY) / float32(spanY)
-					e.Pos = &[2]float32{fx, fy}
-					saveRadioPls()
-				}
+				// soltou após arrastar: grava a posição em px na canvas
+				e.PosPx = &[2]float32{float32(ix), float32(iy)}
+				e.Pos = nil
+				saveRadioPls()
 				b.moved = false
 				b.dragDX, b.dragDY = 0, 0
 			}
@@ -1041,6 +1130,73 @@ func (pl *plw) plRadioGroupPanel(gtx layout.Context, winW, botY int) int {
 					pl.favPendOk = true
 				}
 			}
+		}
+		iclip.Pop()
+
+		// ---- scrollbars da canvas de favoritos ----
+		barCol := color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0x55}
+		barHot := color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xCC}
+		if maxSY > 0 {
+			vTrack := image.Rect(boxR.Max.X-8, boxR.Min.Y+favPadY,
+				boxR.Max.X-4, boxR.Max.Y-favPadY-14)
+			th := vTrack.Dy() * viewH / favCanvasH
+			if th < 14 {
+				th = 14
+			}
+			if th > vTrack.Dy() {
+				th = vTrack.Dy()
+			}
+			travel := vTrack.Dy() - th
+			ty := vTrack.Min.Y
+			if maxSY > 0 && travel > 0 {
+				ty += int(pl.favScrollY / float32(maxSY) * float32(travel))
+			}
+			thumb := image.Rect(vTrack.Min.X, ty, vTrack.Max.X, ty+th)
+			fillRect(gtx.Ops, vTrack, color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0x18})
+			b := &pl.favBarV
+			b.dragFn = func(dx, dy float32) {
+				if pl.win != nil {
+					pl.win.Invalidate()
+				}
+				if travel > 0 {
+					pl.favScrollY += dy * float32(maxSY) / float32(travel)
+				}
+			}
+			ui.button(gtx, b, vTrack, func(gtx layout.Context, down bool) {
+				fillRect(gtx.Ops, image.Rect(0, 0, thumb.Dx(), thumb.Dy()), barHot)
+			})
+			fillRect(gtx.Ops, thumb, barCol)
+		}
+		if maxSX > 0 {
+			hTrack := image.Rect(boxR.Min.X+favPadX, boxR.Max.Y-8,
+				boxR.Max.X-favPadX-18, boxR.Max.Y-4)
+			th := hTrack.Dx() * viewW / favCanvasW
+			if th < 14 {
+				th = 14
+			}
+			if th > hTrack.Dx() {
+				th = hTrack.Dx()
+			}
+			travel := hTrack.Dx() - th
+			tx := hTrack.Min.X
+			if maxSX > 0 && travel > 0 {
+				tx += int(pl.favScrollX / float32(maxSX) * float32(travel))
+			}
+			thumb := image.Rect(tx, hTrack.Min.Y, tx+th, hTrack.Max.Y)
+			fillRect(gtx.Ops, hTrack, color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0x18})
+			b := &pl.favBarH
+			b.dragFn = func(dx, dy float32) {
+				if pl.win != nil {
+					pl.win.Invalidate()
+				}
+				if travel > 0 {
+					pl.favScrollX += dx * float32(maxSX) / float32(travel)
+				}
+			}
+			ui.button(gtx, b, hTrack, func(gtx layout.Context, down bool) {
+				fillRect(gtx.Ops, image.Rect(0, 0, thumb.Dx(), thumb.Dy()), barHot)
+			})
+			fillRect(gtx.Ops, thumb, barCol)
 		}
 
 		// orelha de resize: triângulo branco no canto inferior direito

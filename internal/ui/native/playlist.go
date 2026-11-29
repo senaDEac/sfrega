@@ -33,6 +33,7 @@ var plFolderScrollTag event.Tag
 var plAlbumWheelTag event.Tag
 var plAlbumScrollTag event.Tag
 var plGenreWheelTag event.Tag
+var plFavWheelTag event.Tag
 var plGenreScrollTag event.Tag
 
 // plWheel rola a lista com a roda do mouse (mesmo padrão do menuWindow).
@@ -1404,6 +1405,13 @@ func (pl *plw) plGenreWheel(gtx layout.Context, r image.Rectangle) {
 		}
 		if pl.radioPop != nil {
 			continue
+		}
+		// dentro do box de favoritos a roda rola a canvas de ícones
+		if sk := pl.plGenreWheelSkip; !sk.Empty() {
+			px, py := int(e.Position.X), int(e.Position.Y)
+			if px >= sk.Min.X && px < sk.Max.X && py >= sk.Min.Y && py < sk.Max.Y {
+				continue
+			}
 		}
 		pl.plGenreScrollAcc += e.Scroll.Y * wheelMul
 	}
