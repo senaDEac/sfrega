@@ -44,6 +44,8 @@ public class OverlayService extends Service {
 	private Handler viewThread;
 	private long lastPickMtime;
 	private boolean starting;
+	private boolean fadingOut;
+	private android.animation.ValueAnimator fadeAnim;
 	// main.ready precisa ser DESTE processo: um arquivo velho de run
 	// anterior não pode liberar a criação da view (race do rendezvous)
 	private static final long PROC_START_WALL = System.currentTimeMillis()
@@ -167,11 +169,13 @@ public class OverlayService extends Service {
 			// posição inicial = exatamente onde o player está na janela
 			// principal: base da status bar, largura total (x=0 pelo gravity)
 			params.y = statusBarH();
+			params.alpha = 0f; // fade-in ao final do setupView
 			wm.addView(view, params);
 			// equivalente a onStart/onResume da Activity: sem isso o Go nunca
 			// recebe FrameEvents (w.started/w.visible ficam falsos)
 			view.start();
 			view.resume();
+			fadeIn();
 			view.setOnTouchListener(new View.OnTouchListener() {
 				private float downX, downY;
 				private int startY;
@@ -248,6 +252,50 @@ public class OverlayService extends Service {
 			starting = false;
 			stopSelf();
 		}
+	}
+
+	// fade-in: alpha 0→1 (~250ms) na thread da view
+	private void fadeIn() {
+		postLayout(new Runnable() {
+			@Override public void run() {
+				if (fadeAnim != null) fadeAnim.cancel();
+				fadeAnim = android.animation.ValueAnimator.ofFloat(0f, 1f);
+				fadeAnim.setDuration(250);
+				fadeAnim.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+					@Override public void onAnimationUpdate(android.animation.ValueAnimator a) {
+						params.alpha = (Float) a.getAnimatedValue();
+						try { wm.updateViewLayout(view, params); }
+						catch (Throwable ignored) {}
+					}
+				});
+				fadeAnim.start();
+			}
+		});
+	}
+
+	// fade-out: alpha →0 (~220ms) e então cleanup; se a flag voltar no
+	// meio, o poller cancela e restaura alpha=1
+	private void fadeOut() {
+		postLayout(new Runnable() {
+			@Override public void run() {
+				if (fadeAnim != null) fadeAnim.cancel();
+				fadeAnim = android.animation.ValueAnimator.ofFloat(params.alpha, 0f);
+				fadeAnim.setDuration(220);
+				fadeAnim.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+					@Override public void onAnimationUpdate(android.animation.ValueAnimator a) {
+						params.alpha = (Float) a.getAnimatedValue();
+						try { wm.updateViewLayout(view, params); }
+						catch (Throwable ignored) {}
+					}
+				});
+				fadeAnim.addListener(new android.animation.AnimatorListenerAdapter() {
+					@Override public void onAnimationEnd(android.animation.Animator a) {
+						cleanup();
+					}
+				});
+				fadeAnim.start();
+			}
+		});
 	}
 
 	// executa na thread da view: único lugar onde params pode mudar e
@@ -372,9 +420,27 @@ public class OverlayService extends Service {
 		poller = new Handler(Looper.getMainLooper());
 		poller.postDelayed(new Runnable() {
 			@Override public void run() {
-				if (!new File(getFilesDir(), FLAG).exists()) {
-					cleanup();
+				boolean flagOn = new File(getFilesDir(), FLAG).exists();
+				if (!flagOn) {
+					// fade-out antes de remover a view; se a flag voltar
+					// durante a animação, cancela e restaura alpha=1
+					if (!fadingOut) {
+						fadingOut = true;
+						fadeOut();
+					}
+					poller.postDelayed(this, 500);
 					return;
+				}
+				if (fadingOut) {
+					fadingOut = false;
+					postLayout(new Runnable() {
+						@Override public void run() {
+							if (fadeAnim != null) fadeAnim.cancel();
+							params.alpha = 1f;
+							try { wm.updateViewLayout(view, params); }
+							catch (Throwable ignored) {}
+						}
+					});
 				}
 				// se a janela principal mudou de tamanho (ex.: botão 2x),
 				// o overlay acompanha — mesma largura = mesmo desenho.
@@ -431,16 +497,29 @@ public class OverlayService extends Service {
 	private void cleanup() {
 		hideCircle();
 		starting = false;
+		fadingOut = false;
+		// cleanup pode correr em duas threads ao mesmo tempo (fim do
+		// fade na ovl-view + onDestroy na main): captura e zera view
+		// atomicamente p/ destroy()/removeView() rodarem UMA vez —
+		// onDestroyView duplo deleta o handle Go e o próximo callback
+		// JNI (ex.: imeSnippet) entra em panic "invalid Handle"
+		final GioView v;
+		synchronized (this) {
+			v = view;
+			view = null;
+		}
+		// NUNCA chamar view.destroy() aqui: o onDestroyView deleta o
+		// handle Go (detach) e o IME continua disparando callbacks
+		// (imeSnippet/imeToUTF16/updateSelection) com o handle morto
+		// → panic "runtime/cgo: misuse of an invalid Handle". Só
+		// removeView: surfaceDestroyed usa handle válido e a view
+		// becomes elegível p/ GC; o window Go órfão é inofensivo.
 		try {
-			if (view != null) {
-				view.destroy();
-				if (wm != null) {
-					wm.removeView(view);
-				}
+			if (v != null && wm != null) {
+				wm.removeView(v);
 			}
 		} catch (Throwable ignored) {
 		}
-		view = null;
 		stopForeground(true);
 		stopSelf();
 	}

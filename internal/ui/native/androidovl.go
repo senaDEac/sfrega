@@ -207,15 +207,28 @@ func (ui *uiState) layoutOvl(gtx layout.Context, e app.FrameEvent) {
 	// overlay. O drag fica na titlebar (o Java reserva essa faixa).
 	// modo compacto: barra 275x18 no topo + strip invisível de drag
 	// (36px físicos) reservada pelo Java na parte de baixo.
-	full := ovlFullOn()
-	if full {
+	if ovlFullOn() {
 		ui.ovlFullUI(gtx)
-		return
+	} else {
+		// compacto: a barra desenha no topo (alinhada com o player); os
+		// 36px físicos restantes ficam embaixo, invisíveis — é a área de
+		// drag reservada pelo Java (sem desenho = sem faixa branca/tema)
+		ui.ovlBar(gtx, image.Rect(0, 0, 275, 18))
 	}
-	// compacto: a barra desenha no topo (alinhada com o player); os
-	// 36px físicos restantes ficam embaixo, invisíveis — é a área de
-	// drag reservada pelo Java (sem desenho = sem faixa branca/tema)
-	ui.ovlBar(gtx, image.Rect(0, 0, 275, 18))
+
+	// app em foreground: borda verde marcando que o overlay está
+	// dockado/travado sobre o player (em outros apps, sem borda).
+	// Desenhada POR ÚLTIMO — os sprites do player são opacos e a
+	// cobremiam quando vinha antes.
+	if appFg() {
+		bc := color.NRGBA{R: 0x30, G: 0xD0, B: 0x40, A: 0xFF}
+		for _, r := range []image.Rectangle{
+			image.Rect(0, 0, 275, 1), image.Rect(0, 106, 275, 107),
+			image.Rect(0, 0, 1, 107), image.Rect(274, 0, 275, 107),
+		} {
+			paint.FillShape(gtx.Ops, bc, clip.Rect(r).Op())
+		}
+	}
 }
 
 // ovlPost enfileira uma ação para executar no loop da janela principal —
