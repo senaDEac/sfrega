@@ -147,7 +147,9 @@ public class OverlayService extends Service {
 				? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
 				: WindowManager.LayoutParams.TYPE_PHONE;
 			params = new WindowManager.LayoutParams(w, h, type,
-				WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+				WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+					| WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+					| WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
 				PixelFormat.TRANSLUCENT);
 			params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
 			params.y = 140;
@@ -176,8 +178,24 @@ public class OverlayService extends Service {
 						return true;
 					case MotionEvent.ACTION_MOVE:
 						if (!dragging) return false;
-						// só vertical: a janela é centralizada na horizontal
-						params.y = startY + (int) (ev.getRawY() - downY);
+						// só vertical: a janela é centralizada na horizontal.
+						// Com LAYOUT_IN_SCREEN/NO_LIMITS o y=0 é o topo real
+						// da tela (sobre a status bar); limites mantêm a
+						// faixa de drag sempre agarrável.
+						int ny = startY + (int) (ev.getRawY() - downY);
+						// a status bar sempre fica POR CIMA de overlays de
+						// app: se a janela subir além dela, a faixa de drag
+						// fica coberta e o overlay não pode mais ser movido.
+						// Limite = base da status bar.
+						int sbH = 0;
+						int sbId = getResources().getIdentifier(
+							"status_bar_height", "dimen", "android");
+						if (sbId > 0) sbH = getResources().getDimensionPixelSize(sbId);
+						int minY = sbH;
+						int maxY = getResources().getDisplayMetrics().heightPixels - DRAG_PX;
+						if (ny < minY) ny = minY;
+						if (ny > maxY) ny = maxY;
+						params.y = ny;
 						wm.updateViewLayout(view, params);
 						return true;
 					case MotionEvent.ACTION_UP:
@@ -288,7 +306,16 @@ public class OverlayService extends Service {
 				if (params != null && view != null) {
 					int w = mainWidth(getResources().getDisplayMetrics().widthPixels);
 					int h = heightFor(w);
-					if (w != params.width || h != params.height) {
+					// se a janela ficou acima da status bar (build antigo
+					// ou posição salva), traz de volta p/ baixo dela —
+					// senão a faixa de drag fica inalcançável
+					int sbH = 0;
+					int sbId = getResources().getIdentifier(
+						"status_bar_height", "dimen", "android");
+					if (sbId > 0) sbH = getResources().getDimensionPixelSize(sbId);
+					boolean fixY = params.y < sbH;
+					if (fixY) params.y = sbH;
+					if (w != params.width || h != params.height || fixY) {
 						params.width = w;
 						params.height = h;
 						try { wm.updateViewLayout(view, params); } catch (Throwable ignored) {}
