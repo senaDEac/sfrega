@@ -28,12 +28,12 @@ import (
 
 // radioPlEntry é uma estação dentro de uma playlist de rádio.
 type radioPlEntry struct {
-	Name     string `json:"name"`
-	URL      string `json:"url,omitempty"`
-	Icon     string `json:"icon,omitempty"`
-	Guide    string `json:"guide,omitempty"` // GuideId TuneIn (resolve ao tocar)
-	Desc     string `json:"desc,omitempty"`
-	Subtitle string `json:"subtitle,omitempty"`
+	Name     string      `json:"name"`
+	URL      string      `json:"url,omitempty"`
+	Icon     string      `json:"icon,omitempty"`
+	Guide    string      `json:"guide,omitempty"` // GuideId TuneIn (resolve ao tocar)
+	Desc     string      `json:"desc,omitempty"`
+	Subtitle string      `json:"subtitle,omitempty"`
 	Pos      *[2]float32 `json:"pos,omitempty"` // posição livre no box de Favoritos (fração 0..1)
 }
 
@@ -742,8 +742,8 @@ const (
 
 var (
 	favBoxCfgOnce sync.Once
-	favBoxCfgW       int // 0 = automático (largura total)
-	favBoxCfgH       int // 0 = automático (pelos ícones)
+	favBoxCfgW    int // 0 = automático (largura total)
+	favBoxCfgH    int // 0 = automático (pelos ícones)
 )
 
 func loadFavBoxCfg() {
@@ -855,7 +855,9 @@ func (pl *plw) plRadioGroupPanel(gtx layout.Context, winW, botY int) int {
 
 	areaTop := plTopH + 16
 	avail := botY - 3 - areaTop
-	contentH := 0
+	// box de Favoritos + linhas de estações: um conteúdo único que
+	// rola junto — o box não fica mais preso no topo
+	contentH := favBoxH
 	for _, rw := range rows {
 		if rw.entry {
 			contentH += radioPlRowH
@@ -863,35 +865,20 @@ func (pl *plw) plRadioGroupPanel(gtx layout.Context, winW, botY int) int {
 			contentH += radioGrpRowH
 		}
 	}
-	// o box é fixo no topo; as linhas rolam na área restante
-	rowsAvail := avail - favBoxH
-	if rowsAvail < 0 {
-		rowsAvail = 0
-	}
 	viewH := contentH
-	if viewH > rowsAvail {
-		viewH = rowsAvail
+	if viewH > avail {
+		viewH = avail
 	}
 	if viewH < 0 {
 		viewH = 0
 	}
-	gH := favBoxH + viewH
-	if gH > avail {
-		gH = avail
-	}
-	if gH < 0 {
-		gH = 0
-	}
+	gH := viewH
 	pl.plCount = len(groups)
 	pl.plCount2 = 0
 	if exp := pls[pl.plGenreExpand]; pl.plGenreExpand != "" {
 		pl.plCount2 = len(exp)
 	}
-	rowsView := gH - favBoxH
-	if rowsView < 0 {
-		rowsView = 0
-	}
-	pl.plGenreMax = float32(contentH - rowsView)
+	pl.plGenreMax = float32(contentH - viewH)
 	if pl.plGenreMax < 0 {
 		pl.plGenreMax = 0
 	}
@@ -908,8 +895,10 @@ func (pl *plw) plRadioGroupPanel(gtx layout.Context, winW, botY int) int {
 	pl.plGenreWheel(gtx, panel)
 
 	// ---- box de Favoritos: borda branca 1px, cantos arredondados ----
+	// rola junto com as linhas (contentY = favBoxH + linhas - scroll)
 	{
-		boxR := image.Rect(14, areaTop+1, 14+boxW, areaTop+favBoxH-1)
+		sy := int(pl.plGenreScroll)
+		boxR := image.Rect(14, areaTop+1-sy, 14+boxW, areaTop+favBoxH-1-sy)
 		white := color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
 		paint.FillShape(gtx.Ops, white, clip.UniformRRect(boxR, 8).Op(gtx.Ops))
 		// interior na cor do painel = transparente
@@ -1107,12 +1096,12 @@ func (pl *plw) plRadioGroupPanel(gtx layout.Context, winW, botY int) int {
 
 	// ---- linhas de grupos/estações (roláveis, abaixo do box) ----
 	rowsTop := areaTop + favBoxH
-	rcs := clip.Rect(image.Rect(panel.Min.X, rowsTop, panel.Max.X, panel.Max.Y)).Push(gtx.Ops)
+	rcs := clip.Rect(panel).Push(gtx.Ops)
 	ry := rowsTop - int(pl.plGenreScroll)
 	pl.plScrollSink = &pl.plGenreScrollAcc
 
-	visMin := rowsTop - radioGrpRowH
-	visMax := areaTop + gH
+	visMin := panel.Min.Y - radioPlRowH
+	visMax := panel.Max.Y + 1
 	ri := 0
 	for _, rw := range rows {
 		rh := radioGrpRowH
@@ -1203,26 +1192,25 @@ func (pl *plw) plRadioGroupPanel(gtx layout.Context, winW, botY int) int {
 		}
 		pl.plGenreScrollAcc = 0
 	}
-	// scrollbar (só na área das linhas, abaixo do box)
-	if contentH > rowsView && rowsView > 0 {
-		trackTop := areaTop + favBoxH
-		track := image.Rect(winW-20, trackTop+1, winW-16, areaTop+gH-1)
+	// scrollbar (acompanha todo o conteúdo rolável)
+	if contentH > viewH && viewH > 0 {
+		track := image.Rect(winW-20, areaTop+1, winW-16, areaTop+gH-1)
 		fillRect(gtx.Ops, track, pl.plBgColor())
-		thumbH := rowsView * rowsView / contentH
+		thumbH := viewH * viewH / contentH
 		if thumbH < 12 {
 			thumbH = 12
 		}
-		if thumbH > rowsView-2 {
-			thumbH = rowsView - 2
+		if thumbH > viewH-2 {
+			thumbH = viewH - 2
 		}
 		frac := float32(0)
 		if pl.plGenreMax > 0 {
 			frac = pl.plGenreScroll / pl.plGenreMax
 		}
-		thumbY := trackTop + 1 + int(frac*float32(rowsView-2-thumbH))
+		thumbY := areaTop + 1 + int(frac*float32(viewH-2-thumbH))
 		fillRect(gtx.Ops, image.Rect(winW-20, thumbY, winW-16, thumbY+thumbH),
 			color.NRGBA{R: 0x80, G: 0x80, B: 0x80, A: 0xFF})
-		pl.plGenreScrollDrag(gtx, track, thumbY, thumbH, rowsView, pl.plGenreMax)
+		pl.plGenreScrollDrag(gtx, track, thumbY, thumbH, viewH, pl.plGenreMax)
 	}
 	return gH
 }
