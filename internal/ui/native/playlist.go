@@ -367,8 +367,12 @@ func (pl *plw) plShadeResize(gtx layout.Context, winW int) {
 		if h0 <= 0 {
 			h0 = 18 * scale
 		}
+		minw := 300 * scale
+		if pl.key == "rd" {
+			minw = 200 * scale // Radio compacta pode ser bem mais estreita
+		}
 		go func() {
-			wmResizeWDrag(pl.name, w0, h0, 300*scale)
+			wmResizeWDrag(pl.name, w0, h0, minw)
 			time.Sleep(150 * time.Millisecond)
 			pl.savePLWidth()
 		}()
