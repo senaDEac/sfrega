@@ -270,17 +270,18 @@ func (ui *uiState) layoutAndroid(gtx layout.Context, e app.FrameEvent) {
 	lw := int(float32(W) / s)
 	lh := int(float32(H) / s)
 
-	// fundo: wallpaper do sistema (exportado pela Activity) com véu
-	// escuro p/ legibilidade; fallback = cor sólida escura
+	// fundo da janela = cor do pixel (140,105) do MAIN.png do tema
+	// corrente; fallback = cor sólida escura
 	bgR := image.Rect(0, 0, lw, lh)
-	if wp := androidWallpaper(); wp != nil {
-		blit(gtx, androidWallpaperCover(wp, lw, lh), bgR)
-		paint.FillShape(gtx.Ops, color.NRGBA{R: 0x10, G: 0x10, B: 0x14, A: 0x59},
-			clip.Rect(bgR).Op())
-	} else {
-		paint.FillShape(gtx.Ops, color.NRGBA{R: 0x14, G: 0x14, B: 0x18, A: 0xff},
-			clip.Rect(bgR).Op())
+	bgc := color.NRGBA{R: 0x14, G: 0x14, B: 0x18, A: 0xff}
+	if main := ui.skin.Load().Get("MAIN"); main != nil {
+		if b := main.Bounds(); b.Dx() > 140 && b.Dy() > 105 {
+			r, g, bl, a := main.At(140, 105).RGBA()
+			bgc = color.NRGBA{R: uint8(r >> 8), G: uint8(g >> 8),
+				B: uint8(bl >> 8), A: uint8(a >> 8)}
+		}
 	}
+	paint.FillShape(gtx.Ops, bgc, clip.Rect(bgR).Op())
 
 	pw, ph := 275, 107 // Android: player sempre aberto, tamanho único
 	ox := (lw - pw) / 2
