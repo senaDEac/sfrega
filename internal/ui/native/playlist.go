@@ -186,7 +186,7 @@ func (pl *plw) plShadeBar(gtx layout.Context, winW int, R func(int, int, int, in
 	bx0, bx1, by, bh := 74, winW-40, 2, 14
 	if pl.key == "rd" {
 		bx0 = 64        // caixa 3px após o botão de scroll dos favoritos
-		bx1 = winW - 78 // recua p/ abrir espaço à seta de scroll direita
+		bx1 = winW - 43 // caixa a 3px da seta do meio (winW-50)
 		by, bh = 0, 16  // esticada até o topo da barra
 	}
 	if bx1 > bx0+10 {
@@ -216,7 +216,7 @@ func (pl *plw) plShadeBar(gtx layout.Context, winW int, R func(int, int, int, in
 		if pl.key == "rd" {
 			favs := loadRadioPls()["Favoritos"]
 			const cell = 16
-			stripX0, stripX1 := bx0+7, bx1-11
+			stripX0, stripX1 := bx0+5, bx1-11 // 1º ícone a 1px da borda esq.
 			visW := stripX1 - stripX0
 			maxOff := len(favs)*cell - visW
 			if maxOff < 0 {
@@ -260,7 +260,7 @@ func (pl *plw) plShadeBar(gtx layout.Context, winW int, R func(int, int, int, in
 				}
 			}
 			for i, br2 := range [2]image.Rectangle{
-				image.Rect(bx1+5, 1, bx1+15, 14),
+				image.Rect(winW-50, 1, winW-40, 14), // a 7px da última seta
 				image.Rect(winW-33, 1, winW-23, 14), // no lugar do minimizar
 			} {
 				pl.ui.sprGlyph(gtx, "PLEDIT", image.Rect(120, 42, 130, 55), br2,
