@@ -9,6 +9,8 @@ import (
 
 	"gioui.org/app"
 	"gioui.org/f32"
+	"gioui.org/io/event"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -475,31 +477,6 @@ func (ui *uiState) ovlFullUI(gtx layout.Context) {
 	ui.spr(gtx, "BALANCE", R(15, 422, 14, 11), R(177+int(ui.ovlBal.val*24), 53, 14, 11))
 	ui.scrub(gtx, &ui.ovlBal, R(177, 52, 38, 13))
 
-	// ---- GENEX (RD/VD) + EQ/PL ----
-	if ui.spriteBtn(gtx, &ui.ovlFullBtns[4], "GENEX", R(219, 38, 23, 11),
-		R(0, 0, 48, 16), R(0, 16, 48, 15)) {
-		post(ui.plRadio.toggle)
-	}
-	if ui.spriteBtn(gtx, &ui.ovlFullBtns[5], "GENEX", R(242, 38, 23, 11),
-		R(0, 0, 48, 16), R(0, 16, 48, 15)) {
-		post(ui.plVideo.toggle)
-	}
-	ltrR := image.Rect(125, 89, 130, 95)
-	ltrD := image.Rect(25, 89, 29, 95)
-	ltrV := image.Rect(153, 89, 158, 95)
-	dark := color.NRGBA{R: 0x10, G: 0x10, B: 0x18, A: 0xFF}
-	ui.sprGlyph(gtx, "GEN", ltrR, R(225, 40, 5, 6), dark)
-	ui.sprGlyph(gtx, "GEN", ltrD, R(231, 40, 4, 6), dark)
-	ui.sprGlyph(gtx, "GEN", ltrV, R(248, 40, 5, 6), dark)
-	ui.sprGlyph(gtx, "GEN", ltrD, R(254, 40, 4, 6), dark)
-
-	ui.ovlEqplBtn(gtx, &ui.ovlFullBtns[6], "SHUFREP", R(219, 51, 23, 11), ui.eqOpen,
-		R(0, 62, 23, 11), R(46, 61, 23, 11), R(0, 73, 23, 11), R(46, 72, 23, 11),
-		ui.toggleEQ)
-	ui.ovlEqplBtn(gtx, &ui.ovlFullBtns[7], "SHUFREP", R(242, 51, 23, 11), ui.plMain.plOpen,
-		R(23, 62, 23, 11), R(69, 61, 23, 11), R(23, 73, 23, 11), R(69, 72, 23, 11),
-		ui.plMain.toggle)
-
 	// ---- posBar (seek) com ovlPos ----
 	ui.spr(gtx, "POSBAR", R(0, 0, 248, 10), R(16, 64, 248, 10))
 	pos, dur := ui.p.Position(), ui.p.Duration()
@@ -563,5 +540,274 @@ func (ui *uiState) ovlFullUI(gtx layout.Context) {
 			ui.p.SetShuffle(ui.shuffle)
 			saveFlag("shuffle.txt", ui.shuffle)
 		})
+
+	// ---- lupa de toque (RD/VD/EQ/PL) — por último p/ a lupa ficar
+	// por cima de todo o conteúdo ----
+	ui.ovlLupaBtns(gtx)
+}
+
+// lupa é o estado do efeito lupa: Press na fileira de botões abre um
+// zoom da região e o Release ativa o botão sob o dedo.
+type lupa struct {
+	tag    event.Tag
+	active bool
+	pos    f32.Point
+}
+
+// ovlLupaBtnRect devolve o retângulo (espaço 275) do botão i:
+// 0=RD 1=VD 2=EQ 3=PL.
+func ovlLupaBtnRect(i int) image.Rectangle {
+	switch i {
+	case 0:
+		return image.Rect(219, 38, 242, 49)
+	case 1:
+		return image.Rect(242, 38, 265, 49)
+	case 2:
+		return image.Rect(219, 51, 242, 62)
+	default:
+		return image.Rect(242, 51, 265, 62)
+	}
+}
+
+// ovlLupaHot retorna o índice do botão sob p (-1 = nenhum).
+func ovlLupaHot(p f32.Point) int {
+	for i := 0; i < 4; i++ {
+		r := ovlLupaBtnRect(i)
+		if p.X >= float32(r.Min.X) && p.X < float32(r.Max.X) &&
+			p.Y >= float32(r.Min.Y) && p.Y < float32(r.Max.Y) {
+			return i
+		}
+	}
+	return -1
+}
+
+const ovlLupaK = 3
+
+// ovlLupaArea é a união dos 4 botões + glifos no espaço 275.
+func ovlLupaArea() image.Rectangle { return image.Rect(219, 38, 265, 62) }
+
+// ovlLupaMag é o retângulo FIXO da janela de zoom (centrada na fileira).
+func ovlLupaMag() image.Rectangle {
+	area := ovlLupaArea()
+	mw, mh := area.Dx()*ovlLupaK, area.Dy()*ovlLupaK
+	mx := (area.Min.X+area.Max.X)/2 - mw/2
+	my := (area.Min.Y+area.Max.Y)/2 - mh/2
+	b := image.Rect(0, 0, 275, 107)
+	if mx < b.Min.X+1 {
+		mx = b.Min.X + 1
+	}
+	if mx+mw > b.Max.X-1 {
+		mx = b.Max.X - 1 - mw
+	}
+	if my < b.Min.Y+1 {
+		my = b.Min.Y + 1
+	}
+	if my+mh > b.Max.Y-1 {
+		my = b.Max.Y - 1 - mh
+	}
+	return image.Rect(mx, my, mx+mw, my+mh)
+}
+
+// ovlLupaHotZoom mapeia a posição do dedo (na janela de zoom) de volta
+// para a região original e retorna o botão resultante. Dedos fora da
+// lupa são presos nas bordas.
+func ovlLupaHotZoom(p f32.Point) int {
+	area := ovlLupaArea()
+	mag := ovlLupaMag()
+	vx := float32(area.Min.X) + (p.X-float32(mag.Min.X))/ovlLupaK
+	vy := float32(area.Min.Y) + (p.Y-float32(mag.Min.Y))/ovlLupaK
+	if vx < float32(area.Min.X) {
+		vx = float32(area.Min.X)
+	}
+	if vx > float32(area.Max.X-1) {
+		vx = float32(area.Max.X - 1)
+	}
+	if vy < float32(area.Min.Y) {
+		vy = float32(area.Min.Y)
+	}
+	if vy > float32(area.Max.Y-1) {
+		vy = float32(area.Max.Y - 1)
+	}
+	return ovlLupaHot(f32.Point{X: vx, Y: vy})
+}
+
+// ovlLupaBtns desenha RD/VD/EQ/PL com um input próprio: o Press abre a
+// lupa (zoom da região seguindo o dedo), o Drag move o destaque e o
+// Release dispara a ação do botão sob o dedo.
+func (ui *uiState) ovlLupaBtns(gtx layout.Context) {
+	area := ovlLupaArea()
+	l := &ui.ovlLupa
+	hot := -1
+	if l.active {
+		hot = ovlLupaHotZoom(l.pos)
+	}
+
+	ui.ovlLupaFaces(gtx, func(r image.Rectangle) image.Rectangle { return r }, hot)
+
+	// input da lupa cobre a área — registrado depois dos sprites, ganha o Press
+	cs := clip.Rect(area).Push(gtx.Ops)
+	event.Op(gtx.Ops, &l.tag)
+	cs.Pop()
+	for {
+		ev, ok := gtx.Event(pointer.Filter{
+			Target: &l.tag,
+			Kinds:  pointer.Press | pointer.Drag | pointer.Move | pointer.Release | pointer.Cancel,
+		})
+		if !ok {
+			break
+		}
+		e, ok := ev.(pointer.Event)
+		if !ok {
+			continue
+		}
+		switch e.Kind {
+		case pointer.Press:
+			l.active = true
+			l.pos = e.Position
+		case pointer.Drag, pointer.Move:
+			if l.active {
+				l.pos = e.Position
+			}
+		case pointer.Release:
+			if l.active {
+				l.active = false
+				ui.ovlLupaFire(e.Position)
+			}
+		case pointer.Cancel:
+			l.active = false
+		}
+	}
+	if l.active {
+		hot = ovlLupaHotZoom(l.pos)
+	} else {
+		hot = -1
+	}
+
+	// destaque verde no botão que será ativado no release
+	if hot >= 0 {
+		rectBorder(gtx, ovlLupaBtnRect(hot), color.NRGBA{R: 0x30, G: 0xD0, B: 0x40, A: 0xFF})
+	}
+
+	if !l.active {
+		return
+	}
+
+	// lupa: posição FIXA — centrada na fileira de botões (não segue o dedo)
+	const k = ovlLupaK
+	mag := ovlLupaMag()
+	mx, my := mag.Min.X, mag.Min.Y
+	fillRect(gtx.Ops, mag, color.NRGBA{R: 0x10, G: 0x10, B: 0x18, A: 0xF2})
+	mapR := func(r image.Rectangle) image.Rectangle {
+		return image.Rect(
+			mx+(r.Min.X-area.Min.X)*k,
+			my+(r.Min.Y-area.Min.Y)*k,
+			mx+(r.Max.X-area.Min.X)*k,
+			my+(r.Max.Y-area.Min.Y)*k)
+	}
+	mc := clip.Rect(mag).Push(gtx.Ops)
+	ui.ovlLupaFaces(gtx, mapR, hot)
+	mc.Pop()
+	// borda clara + destaque do botão quente dentro da lupa
+	bc := color.NRGBA{R: 0xCC, G: 0xCC, B: 0xD4, A: 0xFF}
+	for _, br := range []image.Rectangle{
+		image.Rect(mag.Min.X, mag.Min.Y, mag.Max.X, mag.Min.Y+1),
+		image.Rect(mag.Min.X, mag.Max.Y-1, mag.Max.X, mag.Max.Y),
+		image.Rect(mag.Min.X, mag.Min.Y, mag.Min.X+1, mag.Max.Y),
+		image.Rect(mag.Max.X-1, mag.Min.Y, mag.Max.X, mag.Max.Y),
+	} {
+		fillRect(gtx.Ops, br, bc)
+	}
+	if hot >= 0 {
+		rectBorder(gtx, mapR(ovlLupaBtnRect(hot)), color.NRGBA{R: 0x30, G: 0xD0, B: 0x40, A: 0xFF})
+	}
+}
+
+// ovlLupaFaces desenha os 4 botões + glifos; mapR mapeia o retângulo do
+// espaço 275 para o destino (identidade = posição real, escala = lupa).
+// hot (-1..3) marca o botão sob o dedo (estado pressionado).
+func (ui *uiState) ovlLupaFaces(gtx layout.Context, mapR func(image.Rectangle) image.Rectangle, hot int) {
+	R := func(x, y, w, h int) image.Rectangle { return image.Rect(x, y, x+w, y+h) }
+	genexN, genexP := R(0, 0, 48, 16), R(0, 16, 48, 15)
+
+	src := genexN
+	if hot == 0 {
+		src = genexP
+	}
+	ui.sprFit(gtx, "GENEX", src, mapR(R(219, 38, 23, 11)))
+	src = genexN
+	if hot == 1 {
+		src = genexP
+	}
+	ui.sprFit(gtx, "GENEX", src, mapR(R(242, 38, 23, 11)))
+
+	src = R(0, 62, 23, 11)
+	if ui.eqOpen {
+		src = R(0, 73, 23, 11)
+	}
+	if hot == 2 {
+		if ui.eqOpen {
+			src = R(46, 72, 23, 11)
+		} else {
+			src = R(46, 61, 23, 11)
+		}
+	}
+	ui.sprFit(gtx, "SHUFREP", src, mapR(R(219, 51, 23, 11)))
+
+	src = R(23, 62, 23, 11)
+	if ui.plMain.plOpen {
+		src = R(23, 73, 23, 11)
+	}
+	if hot == 3 {
+		if ui.plMain.plOpen {
+			src = R(69, 72, 23, 11)
+		} else {
+			src = R(69, 61, 23, 11)
+		}
+	}
+	ui.sprFit(gtx, "SHUFREP", src, mapR(R(242, 51, 23, 11)))
+
+	ltrR := image.Rect(125, 89, 130, 95)
+	ltrD := image.Rect(25, 89, 29, 95)
+	ltrV := image.Rect(153, 89, 158, 95)
+	dark := color.NRGBA{R: 0x10, G: 0x10, B: 0x18, A: 0xFF}
+	ui.sprGlyph(gtx, "GEN", ltrR, mapR(R(225, 40, 5, 6)), dark)
+	ui.sprGlyph(gtx, "GEN", ltrD, mapR(R(231, 40, 4, 6)), dark)
+	ui.sprGlyph(gtx, "GEN", ltrV, mapR(R(248, 40, 5, 6)), dark)
+	ui.sprGlyph(gtx, "GEN", ltrD, mapR(R(254, 40, 4, 6)), dark)
+}
+
+// ovlLupaFire dispara a ação do botão sob pos no release da lupa —
+// a posição é mapeada pela janela de zoom (mesmo critério do destaque).
+func (ui *uiState) ovlLupaFire(pos f32.Point) {
+	var fn func()
+	switch ovlLupaHotZoom(pos) {
+	case 0:
+		fn = ui.plRadio.toggle
+	case 1:
+		fn = ui.plVideo.toggle
+	case 2:
+		fn = ui.toggleEQ
+	case 3:
+		fn = ui.plMain.toggle
+	default:
+		return
+	}
+	ui.ovlPost(fn)
+	// traz o app p/ primeiro plano: o poller do OverlayService vê o
+	// ovlfg.flag e dá startActivity na GioActivity (sem picker —
+	// pickreq.flag abriria o seletor de arquivos)
+	if p := ovlFgPath(); p != "" {
+		_ = os.WriteFile(p, []byte("1"), 0o644)
+	}
+}
+
+// ovlFgPath é o arquivo-sinal de "trazer app p/ frente" gravado pela
+// lupa de toque; lido pelo poller do OverlayService.
+func ovlFgPath() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = "/tmp"
+	}
+	return filepath.Join(home, "ovlfg.flag")
 }
 

@@ -43,6 +43,7 @@ public class OverlayService extends Service {
 	// ser chamado nela (CalledFromWrongThreadException na main thread)
 	private Handler viewThread;
 	private long lastPickMtime;
+	private long lastFgMtime;
 	private boolean starting;
 	private boolean fadingOut;
 	private android.animation.ValueAnimator fadeAnim;
@@ -584,6 +585,17 @@ public class OverlayService extends Service {
 						Intent pi = new Intent(OverlayService.this, GioActivity.class);
 						pi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 						startActivity(pi);
+					} catch (Throwable ignored) {}
+				}
+				// pedido de foreground (botões da lupa): traz a Activity
+				// p/ frente SEM abrir o picker — flag separada do pickreq
+				java.io.File fg = new java.io.File(getFilesDir(), "ovlfg.flag");
+				if (fg.exists() && fg.lastModified() != lastFgMtime) {
+					lastFgMtime = fg.lastModified();
+					try {
+						Intent fi = new Intent(OverlayService.this, GioActivity.class);
+						fi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+						startActivity(fi);
 					} catch (Throwable ignored) {}
 				}
 				poller.postDelayed(this, 500);

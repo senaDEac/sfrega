@@ -191,6 +191,7 @@ type uiState struct {
 	ovlMarqueeX    int
 	ovlSpecPeaks   [spectrum.Bands]float32
 	ovlSpecCap     [spectrum.Bands]float32
+	ovlLupa        lupa
 
 	// widgets EQ
 	eqSliders                       [10]fader
