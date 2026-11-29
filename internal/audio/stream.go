@@ -32,7 +32,7 @@ type StreamDecoder struct {
 // falha de verdade se o ffmpeg não existir ou a URL for inválida — a
 // conexão em si pode demorar (read bloqueia até chegar áudio).
 func OpenStream(url string) (*StreamDecoder, error) {
-	cmd := exec.Command("ffmpeg",
+	cmd := exec.Command(ffmpegBin(),
 		"-hide_banner", "-loglevel", "error",
 		"-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
 		"-i", url,

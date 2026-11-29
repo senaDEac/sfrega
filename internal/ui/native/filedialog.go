@@ -43,6 +43,10 @@ func pickAudioFiles() []string {
 var audioExts = map[string]bool{
 	".mp3": true, ".wav": true, ".flac": true, ".ogg": true, ".m4a": true,
 	".aac": true, ".wma": true, ".opus": true, ".aiff": true, ".ape": true,
+	// vídeo: toca a faixa de áudio via ffmpeg (imagem fica p/ fase 2)
+	".mp4": true, ".mkv": true, ".avi": true, ".mov": true, ".webm": true,
+	".ts": true, ".m4v": true, ".wmv": true, ".flv": true, ".mpg": true,
+	".mpeg": true, ".3gp": true, ".vob": true, ".ogv": true, ".divx": true,
 }
 
 // pickAudioDir abre o diálogo nativo de seleção de pasta e retorna o

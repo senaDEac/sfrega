@@ -1483,8 +1483,14 @@ func (p *Player) openCurrentLocked() error {
 		_ = os.Remove(p.streamPath())
 	}
 	path := p.tracks[p.index]
-	dec, err := audio.OpenDecoder(path)
-	if err != nil {
+	// miniaudio primeiro (formatos comuns); ffmpeg cobre todo o resto —
+	// inclusive o áudio de containers de vídeo
+	var dec pcmDecoder
+	if d, err := audio.OpenDecoder(path); err == nil {
+		dec = d
+	} else if d2, err2 := audio.OpenFFmpeg(path); err2 == nil {
+		dec = d2
+	} else {
 		p.emit(Event{Kind: "error", Err: err, Index: p.index})
 		return err
 	}
@@ -1577,12 +1583,16 @@ func (p *Player) warmDuration(path string) {
 		return
 	}
 	d2, err := audio.OpenDecoder(path)
-	if err != nil {
-		return
+	if err == nil {
+		n := d2.LengthFrames()
+		d2.Close()
+		if n > 0 {
+			p.durCache.Store(path, n)
+			return
+		}
 	}
-	n := d2.LengthFrames()
-	d2.Close()
-	if n > 0 {
+	// formato fora do miniaudio: duração via ffprobe
+	if n := audio.ProbeFrames(path); n > 0 {
 		p.durCache.Store(path, n)
 	}
 }
