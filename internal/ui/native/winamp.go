@@ -63,7 +63,9 @@ func (ui *uiState) layoutMain(gtx layout.Context) {
 	ui.spr(gtx, "TITLEBAR", R(304, 22, 8, 8), R(10, 44, 8, 8))
 
 	ui.lcdContent(gtx)
-	ui.spectrumDraw(gtx, R(22, 39, 82, 22))
+	if !ui.ovlFrozen() {
+		ui.spectrumDraw(gtx, R(22, 39, 82, 22))
+	}
 	ui.infoRight(gtx)
 	ui.volBal(gtx, R)
 	ui.eqplBtns(gtx, R)
@@ -119,7 +121,9 @@ func (ui *uiState) shadeBar(gtx layout.Context, r image.Rectangle) {
 	}
 
 	// ---- VU spectrum: do fim do eject (+2px) até o volume, altura quase total ----
-	ui.spectrumDraw(gtx, R(149, 1, 36, 16))
+	if !ui.ovlFrozen() {
+		ui.spectrumDraw(gtx, R(149, 1, 36, 16))
+	}
 
 	// ---- volume (mini slider) ----
 	volR := R(187, 6, 28, 6)
@@ -208,7 +212,9 @@ func (ui *uiState) lcdContent(gtx layout.Context) {
 	viewW := 154
 	// stream sempre rola (nome de rádio); faixas só quando excedem a área
 	if ui.marqueeW > viewW || streamTitle != "" {
-		ui.marqueeX--
+		if !ui.ovlFrozen() {
+			ui.marqueeX--
+		}
 		// saiu totalmente pela esquerda → reaparece na direita e entra
 		// deslizando (loop contínuo, sem salto)
 		if ui.marqueeX <= -ui.marqueeW {

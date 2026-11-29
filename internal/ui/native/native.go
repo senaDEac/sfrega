@@ -138,6 +138,7 @@ type uiState struct {
 	winMenu    *app.Window
 	winConfirm *app.Window
 	ovlWin     *app.Window // mini-player overlay (Android)
+	ovlOpen    atomic.Bool // overlay ativo — congela spectrum/marquee do player
 	mainReady  atomic.Bool // winMain pareado com sua GioView (1º frame ok)
 	eqOpen     bool
 	menuOpen   bool

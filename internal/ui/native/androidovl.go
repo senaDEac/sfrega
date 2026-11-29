@@ -166,6 +166,14 @@ func (ui *uiState) syncOverlay() {
 		ui.ovlWin = nil
 		_ = os.Remove(ovlFullPath())
 	}
+	ui.ovlOpen.Store(ui.ovlWin != nil)
+}
+
+// ovlFrozen indica que a janela principal deve congelar elementos
+// animados (spectrum, marquee) — o overlay já os exibe e desenhar os
+// dois custa CPU/GPU dobrado.
+func (ui *uiState) ovlFrozen() bool {
+	return androidUI() && ui.ovlOpen.Load()
 }
 
 // ovlLoop é o loop de eventos da janela overlay.
@@ -188,6 +196,9 @@ func (ui *uiState) ovlLoop(w *app.Window) {
 // de transporte 275x18 escalada para a largura toda.
 func (ui *uiState) layoutOvl(gtx layout.Context, e app.FrameEvent) {
 	W, H := e.Size.X, e.Size.Y
+	// igual ao mk() da janela principal: sem isso o Metric herda a
+	// densidade do Android e todo unit.Sp sai ~4x maior que o previsto
+	gtx.Metric = unit.Metric{PxPerDp: 1, PxPerSp: 1}
 	s := float32(W) / 275
 	if s < 0.5 {
 		s = 0.5
@@ -439,8 +450,9 @@ func (ui *uiState) ovlFullUI(gtx layout.Context) {
 	}
 
 	ui.ovlLcd(gtx)
-	// espectro omitido: spectrumDraw mutava specPeaks/specCap da janela
-	// principal (race) — a área (22,39,82,22) fica vazia por ora
+	// espectro do clone: arrays próprios do overlay (ovlSpec*) — a race
+	// que omitia este desenho foi resolvida por spectrumDrawP
+	ui.spectrumDrawP(gtx, R(22, 39, 82, 22), &ui.ovlSpecPeaks, &ui.ovlSpecCap)
 	ui.infoRight(gtx)
 
 	// ---- volume + balance (ovlVol/ovlBal) ----
