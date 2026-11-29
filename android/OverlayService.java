@@ -180,6 +180,7 @@ public class OverlayService extends Service {
 				private float downX, downY;
 				private int startY;
 				private boolean dragging;
+				private boolean closeTouch;
 				private long downAt;
 				private float upX, upY;
 				private long lastTapAt;
@@ -187,6 +188,14 @@ public class OverlayService extends Service {
 				@Override public boolean onTouch(View v, MotionEvent ev) {
 					switch (ev.getAction()) {
 					case MotionEvent.ACTION_DOWN:
+						if (closeTouch) return true;
+						if (inCloseZone(ev)) {
+							// botão fechar da barra compacta: desabilitado
+							// no Go — o Java só dá o feedback visual
+							closeTouch = true;
+							showCircle(ev.getRawX(), ev.getRawY());
+							return true;
+						}
 						if (!inDragZone(ev)) return false;
 						downX = ev.getRawX(); downY = ev.getRawY();
 						startY = params.y;
@@ -195,6 +204,7 @@ public class OverlayService extends Service {
 						showCircle(ev.getRawX(), ev.getRawY());
 						return true;
 					case MotionEvent.ACTION_MOVE:
+						if (closeTouch) return true;
 						if (!dragging) return false;
 						// só vertical: a janela é centralizada na horizontal.
 						// Com LAYOUT_IN_SCREEN/NO_LIMITS o y=0 é o topo real
@@ -220,6 +230,17 @@ public class OverlayService extends Service {
 						return true;
 					case MotionEvent.ACTION_UP:
 					case MotionEvent.ACTION_CANCEL:
+						if (closeTouch) {
+							closeTouch = false;
+							hideCircle();
+							// clique no "fechar": alterna compacto ↔ expandido
+							// (o botão é só visual nos dois modos — o Java
+							// assume o toggle do ovl.full)
+							if (ev.getAction() == MotionEvent.ACTION_UP) {
+								toggleFull();
+							}
+							return true;
+						}
 						if (!dragging) return false;
 						{
 							// toque rápido sem arraste: duplo-toque na faixa
@@ -393,6 +414,21 @@ public class OverlayService extends Service {
 		// compacto: a janela é barra (topo) + strip invisível de drag
 		// embaixo — a barra fica alinhada com o topo do player
 		return ev.getY() > params.height - DRAG_PX;
+	}
+
+	// região do cluster "2x/1x + fechar" — os botões são decorativos e o
+	// clique alterna compacto ↔ expandido (toggle do ovl.full). A zona
+	// cobre o cluster inteiro (não só o glifo) p/ facilitar o toque:
+	// - compacto: sprites em x247-259 e x261-273, barra de 275x18
+	// - expandido: botões da titlebar em x254-263 e x264-273 (o de
+	//   minimizar em x244-253 mantém a ação do Go)
+	private boolean inCloseZone(MotionEvent ev) {
+		float s = params.width / 275f;
+		float lx = ev.getX() / s, ly = ev.getY() / s;
+		if (expandedNow()) {
+			return lx >= 254 && lx <= 275 && ly >= 0 && ly <= 16;
+		}
+		return lx >= 246 && lx <= 275 && ly >= 0 && ly <= 18;
 	}
 
 	private void toggleFull() {

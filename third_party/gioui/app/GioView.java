@@ -445,6 +445,17 @@ public final class GioView extends SurfaceView implements Choreographer.FrameCal
 	}
 
 	void postFrameCallback() {
+		// sempre no main thread: Choreographer é ThreadLocal — se a view
+		// for criada fora da main (OverlayService usa uma HandlerThread),
+		// os frames rodariam numa thread diferente dos toques (que o
+		// Android despacha na main), e os dois acessariam a fila de
+		// eventos do Go concorrentemente (panic em hitTest).
+		if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+			new Handler(android.os.Looper.getMainLooper()).post(new Runnable() {
+				@Override public void run() { postFrameCallback(); }
+			});
+			return;
+		}
 		Choreographer.getInstance().removeFrameCallback(this);
 		Choreographer.getInstance().postFrameCallback(this);
 	}

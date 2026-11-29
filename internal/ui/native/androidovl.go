@@ -222,9 +222,17 @@ func (ui *uiState) layoutOvl(gtx layout.Context, e app.FrameEvent) {
 		ui.ovlFullUI(gtx)
 	} else {
 		// compacto: a barra desenha no topo (alinhada com o player); os
-		// 36px físicos restantes ficam embaixo, invisíveis — é a área de
-		// drag reservada pelo Java (sem desenho = sem faixa branca/tema)
+		// 36px físicos restantes ficam embaixo — é a área de drag/toggle
+		// reservada pelo Java. Invisível, ninguém acha: desenhamos a
+		// alça (3 tracinhos) centrada na strip, como no layout antigo.
 		ui.ovlBar(gtx, image.Rect(0, 0, 275, 18))
+		dot := color.NRGBA{R: 0xCC, G: 0xCC, B: 0xD4, A: 0xDD}
+		dy := 18 + (lh-18)/2 - 1
+		dx0 := lw/2 - 9
+		for i := 0; i < 3; i++ {
+			cx := dx0 + i*7
+			fillRect(gtx.Ops, image.Rect(cx, dy, cx+5, dy+2), dot)
+		}
 	}
 
 	// app em foreground: borda verde marcando que o overlay está
@@ -304,15 +312,10 @@ func (ui *uiState) ovlBar(gtx layout.Context, r image.Rectangle) {
 	specR := R(207, 1, 36, 16)
 	ui.spectrumDrawP(gtx, specR, &ui.ovlSpecPeaks, &ui.ovlSpecCap)
 
-	// ---- 2x/1x: desenhado p/ ficar idêntico ao shade do app (desligado no Android) ----
-	ui.spriteBtn(gtx, &ui.ovlFullBtns[2], "TITLEBAR", R(247, 3, 12, 12),
-		R(0, 18, 9, 9), R(9, 18, 9, 9))
-
-	// ---- fechar: apaga a flag — o ticker derruba ovlWin e o serviço remove a view
-	if ui.spriteBtn(gtx, &ui.ovlBtns[6], "TITLEBAR", R(261, 3, 12, 12),
-		R(18, 0, 9, 9), R(18, 9, 9, 9)) {
-		ui.ovlOff()
-	}
+	// ---- 2x/1x e fechar: DESABILITADOS na barra compacta — desenhados
+	// como sprite estático, sem widget de clique (só a janela cheia os usa)
+	ui.sprFit(gtx, "TITLEBAR", R(0, 18, 9, 9), R(247, 3, 12, 12))
+	ui.sprFit(gtx, "TITLEBAR", R(18, 0, 9, 9), R(261, 3, 12, 12))
 }
 
 // ---- modo expandido: clone visual do player completo ----
