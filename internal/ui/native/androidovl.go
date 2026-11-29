@@ -262,8 +262,9 @@ func (ui *uiState) ovlBar(gtx layout.Context, r image.Rectangle) {
 
 	ui.spr(gtx, "MAIN", R(0, 0, 275, 12), r)
 
-	// ---- decorações: ícone de onda (menu) + logotipo "winamp" (não são botões) ----
-	ui.sprFit(gtx, "TITLEBAR", R(144, 5, 40, 6), R(18, 5, 42, 7))
+	// ---- decoração: logotipo "winamp" (bitmap TITLEBAR colado após o wave) ----
+	logoR := R(18, 5, 42, 7) // dst real do sprFit — x18-60
+	ui.sprFit(gtx, "TITLEBAR", R(144, 5, 40, 6), logoR)
 
 	// botão do menu
 	if ui.spriteBtn(gtx, &ui.ovlFullBtns[0], "TITLEBAR", R(2, 2, 14, 14),
@@ -271,8 +272,11 @@ func (ui *uiState) ovlBar(gtx layout.Context, r image.Rectangle) {
 		ui.ovlPost(ui.toggleMenu)
 	}
 
-	// ---- transporte equidistante em x20-142 (espaço livre à esquerda do logo):
-	// prev, play, pause, stop, next, eject (CBUTTONS 12px) ----
+	// ---- transporte equidistante no espaço livre (menu → spectrum):
+	// prev, play, pause, stop, next — 17x17, gap uniforme ----
+	const blkX0, blkX1 = 62, 203 // após o logo winamp, antes do spectrum
+	btnW := 17
+	gap := (blkX1 - blkX0 - 5*btnW) / 4
 	type tb struct {
 		b   *uibtn
 		x   int
@@ -282,25 +286,27 @@ func (ui *uiState) ovlBar(gtx layout.Context, r image.Rectangle) {
 	}
 	post := func(fn func()) { ui.ovlPost(fn) }
 	btns := []tb{
-		{&ui.ovlBtns[0], 20, 0, 23, func() { post(func() { ui.p.Prev(); ui.p.Play() }) }},
-		{&ui.ovlBtns[1], 42, 23, 23, func() { post(func() { ui.p.Play() }) }},
-		{&ui.ovlBtns[2], 64, 46, 23, func() { post(func() { ui.p.Pause() }) }},
-		{&ui.ovlBtns[3], 86, 69, 23, func() { post(func() { ui.p.Pause(); _ = ui.p.SeekFraction(0) }) }},
-		{&ui.ovlBtns[4], 108, 92, 22, func() { post(func() { ui.p.Next(); ui.p.Play() }) }},
+		{&ui.ovlBtns[0], blkX0, 0, 23, func() { post(func() { ui.p.Prev(); ui.p.Play() }) }},
+		{&ui.ovlBtns[1], blkX0 + btnW + gap, 23, 23, func() { post(func() { ui.p.Play() }) }},
+		{&ui.ovlBtns[2], blkX0 + 2*(btnW+gap), 46, 23, func() { post(func() { ui.p.Pause() }) }},
+		{&ui.ovlBtns[3], blkX0 + 3*(btnW+gap), 69, 23, func() { post(func() { ui.p.Pause(); _ = ui.p.SeekFraction(0) }) }},
+		{&ui.ovlBtns[4], blkX0 + 4*(btnW+gap), 92, 22, func() { post(func() { ui.p.Next(); ui.p.Play() }) }},
 	}
 	for _, b := range btns {
-		if ui.spriteBtn(gtx, b.b, "CBUTTONS", R(b.x, 3, 12, 12),
+		if ui.spriteBtn(gtx, b.b, "CBUTTONS", R(b.x, 1, btnW, 17),
 			R(b.col, 0, b.w, 18), R(b.col, 18, b.w, 18)) {
 			b.fn()
 		}
 	}
-	if ui.spriteBtn(gtx, &ui.ovlBtns[5], "CBUTTONS", R(130, 3, 12, 12),
-		R(114, 0, 22, 16), R(114, 16, 22, 16)) {
-		post(ui.eject)
-	}
 
-	// ---- VU spectrum na extrema direita (antes do 2x/1x) ----
-	ui.spectrumDrawP(gtx, R(207, 1, 36, 16), &ui.ovlSpecPeaks, &ui.ovlSpecCap)
+	// ---- VU spectrum com borda vermelha (antes do 2x/1x) ----
+	specR := R(207, 1, 36, 16)
+	ui.spectrumDrawP(gtx, specR, &ui.ovlSpecPeaks, &ui.ovlSpecCap)
+	rectBorder(gtx, specR, color.NRGBA{R: 0xFF, G: 0x30, B: 0x30, A: 0xFF})
+
+	// bordas: winamp branca, wave amarela (por último p/ não serem cobertas)
+	rectBorder(gtx, logoR, color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF})
+	rectBorder(gtx, R(2, 2, 14, 14), color.NRGBA{R: 0xFF, G: 0xD0, B: 0x20, A: 0xFF})
 
 	// ---- 2x/1x: desenhado p/ ficar idêntico ao shade do app (desligado no Android) ----
 	ui.spriteBtn(gtx, &ui.ovlFullBtns[2], "TITLEBAR", R(247, 3, 12, 12),
@@ -435,7 +441,9 @@ func (ui *uiState) ovlFullUI(gtx layout.Context) {
 	ui.ovlLcd(gtx)
 	// espectro do clone: arrays próprios do overlay (ovlSpec*) — a race
 	// que omitia este desenho foi resolvida por spectrumDrawP
-	ui.spectrumDrawP(gtx, R(22, 39, 82, 22), &ui.ovlSpecPeaks, &ui.ovlSpecCap)
+	specR := R(22, 39, 82, 22)
+	ui.spectrumDrawP(gtx, specR, &ui.ovlSpecPeaks, &ui.ovlSpecCap)
+	rectBorder(gtx, specR, color.NRGBA{R: 0xFF, G: 0x30, B: 0x30, A: 0xFF})
 	ui.infoRight(gtx)
 
 	// ---- volume + balance (ovlVol/ovlBal) ----

@@ -1407,6 +1407,18 @@ func fillRect(ops *op.Ops, r image.Rectangle, c color.NRGBA) {
 	paint.FillShape(ops, c, clip.Rect(r).Op())
 }
 
+// rectBorder desenha uma borda de 1px ao redor de r.
+func rectBorder(gtx layout.Context, r image.Rectangle, c color.NRGBA) {
+	for _, b := range []image.Rectangle{
+		image.Rect(r.Min.X, r.Min.Y, r.Max.X, r.Min.Y+1),
+		image.Rect(r.Min.X, r.Max.Y-1, r.Max.X, r.Max.Y),
+		image.Rect(r.Min.X, r.Min.Y, r.Min.X+1, r.Max.Y),
+		image.Rect(r.Max.X-1, r.Min.Y, r.Max.X, r.Max.Y),
+	} {
+		fillRect(gtx.Ops, b, c)
+	}
+}
+
 // vgradient preenche um retângulo com gradiente vertical.
 func vgradient(gtx layout.Context, r image.Rectangle, top, bot color.NRGBA) {
 	paint.LinearGradientOp{
