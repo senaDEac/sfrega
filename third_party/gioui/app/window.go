@@ -208,9 +208,11 @@ func (w *Window) validateAndProcess(size image.Point, sync bool, frame *op.Ops, 
 }
 
 func (w *Window) frame(frame *op.Ops, viewport image.Point) error {
-	if runtime.GOOS == "js" {
+	if runtime.GOOS == "js" || runtime.GOOS == "android" {
 		// Use transparent black when Gio is embedded, to allow mixing of Gio and
-		// foreign content below.
+		// foreign content below. No Android o overlay compacto tem uma
+		// faixa de drag sem desenho — com clear branco ela aparecia como
+		// uma barra branca sob o player.
 		w.gpu.Clear(color.NRGBA{A: 0x00, R: 0x00, G: 0x00, B: 0x00})
 	} else {
 		w.gpu.Clear(color.NRGBA{A: 0xff, R: 0xff, G: 0xff, B: 0xff})
