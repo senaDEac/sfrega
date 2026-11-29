@@ -190,18 +190,20 @@ func (ui *uiState) shadeBar(gtx layout.Context, r image.Rectangle) {
 }
 
 // Geometria da lupa da barra compacta (coordenadas lógicas 275x18).
+// A fileira começa em x131 — depois do fim do stop (x126) — p/ a
+// célula RD não sobrepor o botão de transporte.
 var (
 	// shadeLupaPop: fundo+borda da fileira; shadeLupaRow: área dos 4
 	// botões (qualquer perda de over aqui fecha a lupa); shadeLupaZone:
 	// gatilho — os botões pequenos EQ/PL em x217-243.
-	shadeLupaPop  = image.Rect(113, 0, 275, 18)
-	shadeLupaRow  = image.Rect(114, 0, 274, 18)
+	shadeLupaPop  = image.Rect(130, 0, 275, 18)
+	shadeLupaRow  = image.Rect(130, 0, 275, 18)
 	shadeLupaZone = image.Rect(214, 0, 247, 18)
 	shadeLupaCell = [4]image.Rectangle{
-		image.Rect(114, 0, 154, 18),
-		image.Rect(154, 0, 194, 18),
-		image.Rect(194, 0, 234, 18),
-		image.Rect(234, 0, 274, 18),
+		image.Rect(131, 0, 167, 18),
+		image.Rect(167, 0, 203, 18),
+		image.Rect(203, 0, 239, 18),
+		image.Rect(239, 0, 275, 18),
 	}
 )
 
@@ -259,19 +261,26 @@ func (ui *uiState) shadeHoverArea(gtx layout.Context) {
 	pass.Pop()
 }
 
-// shadeLupa desenha a fileira ampliada RD/VD/EQ/PL sobre a barra compacta.
+// shadeLupa desenha a fileira ampliada RD/VD/EQ/PL sobre a barra
+// compacta. Cada botão reproduz o sprite que já usa no player
+// (GENEX+letras p/ RD/VD, SHUFREP 4 estados p/ EQ/PL) com escala
+// uniforme — sem distorção.
 func (ui *uiState) shadeLupa(gtx layout.Context) {
 	fillRect(gtx.Ops, shadeLupaPop, color.NRGBA{R: 0x10, G: 0x12, B: 0x1E, A: 0xFF})
-	dark := color.NRGBA{R: 0x14, G: 0x14, B: 0x1C, A: 0xFF}
+	dark := color.NRGBA{R: 0x10, G: 0x10, B: 0x18, A: 0xFF}
+
+	// dst: área relativa da célula com 1px de respiro — o sprite
+	// encosta na borda verde sem cobri-la, em escala proporcional.
+	dst := image.Rect(1, 1, 35, 17)
 
 	genex := func(i int, letter string, fn func()) {
 		cell := shadeLupaCell[i]
 		face := func(gtx layout.Context, down bool) {
 			src := image.Rect(0, 0, 48, 16)
 			if down {
-				src = image.Rect(0, 16, 48, 15)
+				src = image.Rect(0, 16, 48, 31)
 			}
-			ui.sprFit(gtx, "GENEX", src, image.Rectangle{Max: cell.Size()})
+			ui.sprFitAspect(gtx, "GENEX", src, dst)
 		}
 		if ui.button(gtx, &ui.shadeLupaBtns[i], cell, face) {
 			fn()
@@ -282,7 +291,7 @@ func (ui *uiState) shadeLupa(gtx layout.Context) {
 	genex(0, "RD", func() { ui.plRadio.toggle() })
 	genex(1, "VD", func() { ui.plVideo.toggle() })
 
-	eqpl := func(i int, name string, open bool, n, p, s, sp image.Rectangle, fn func()) {
+	eqpl := func(i int, open bool, n, p, s, sp image.Rectangle, fn func()) {
 		cell := shadeLupaCell[i]
 		face := func(gtx layout.Context, down bool) {
 			src := n
@@ -296,20 +305,20 @@ func (ui *uiState) shadeLupa(gtx layout.Context) {
 					src = p
 				}
 			}
-			ui.sprFit(gtx, name, src, image.Rectangle{Max: cell.Size()})
+			ui.sprFitAspect(gtx, "SHUFREP", src, dst)
 		}
 		if ui.button(gtx, &ui.shadeLupaBtns[i], cell, face) {
 			fn()
 			ui.shadeLupaOn = false
 		}
 	}
-	eqpl(2, "SHUFREP", ui.eqOpen,
-		image.Rect(0, 62, 23, 11), image.Rect(46, 61, 23, 11),
-		image.Rect(0, 73, 23, 11), image.Rect(46, 72, 23, 11),
+	eqpl(2, ui.eqOpen,
+		image.Rect(0, 62, 23, 73), image.Rect(46, 61, 69, 72),
+		image.Rect(0, 73, 23, 84), image.Rect(46, 72, 69, 83),
 		func() { ui.toggleEQ() })
-	eqpl(3, "SHUFREP", ui.plMain.plOpen,
-		image.Rect(23, 62, 23, 11), image.Rect(69, 61, 23, 11),
-		image.Rect(23, 73, 23, 11), image.Rect(69, 72, 23, 11),
+	eqpl(3, ui.plMain.plOpen,
+		image.Rect(23, 62, 46, 73), image.Rect(69, 61, 92, 72),
+		image.Rect(23, 73, 46, 84), image.Rect(69, 72, 92, 83),
 		func() { ui.plMain.toggle() })
 
 	// borda verde da lupa (mesmo tom do overlay Android)

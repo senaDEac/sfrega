@@ -1789,6 +1789,45 @@ func (ui *uiState) sprFit(gtx layout.Context, name string, src, dst image.Rectan
 	blit(gtx, out, dst)
 }
 
+// sprFitAspect desenha src de name em dst com escala uniforme — a
+// proporção do sprite é preservada e o resultado fica centralizado.
+// Usado p/ ampliar sprites pequenos sem distorcer (lupa da shade bar).
+func (ui *uiState) sprFitAspect(gtx layout.Context, name string, src, dst image.Rectangle) {
+	img := ui.skin.Load().Spr(name, src)
+	if img == nil || dst.Empty() {
+		return
+	}
+	b := img.Bounds()
+	s := float32(dst.Dx()) / float32(b.Dx())
+	if sy := float32(dst.Dy()) / float32(b.Dy()); sy < s {
+		s = sy
+	}
+	w := int(float32(b.Dx())*s + 0.5)
+	h := int(float32(b.Dy())*s + 0.5)
+	if w < 1 {
+		w = 1
+	}
+	if h < 1 {
+		h = 1
+	}
+	var out *image.RGBA
+	if w == b.Dx() && h == b.Dy() {
+		out = img
+	} else {
+		key := fitKey{name, src, w, h}
+		if v, ok := fitCache.Load(key); ok {
+			out = v.(*image.RGBA)
+		} else {
+			out = image.NewRGBA(image.Rect(0, 0, w, h))
+			xdraw.CatmullRom.Scale(out, out.Bounds(), img, img.Bounds(), xdraw.Over, nil)
+			fitCache.Store(key, out)
+		}
+	}
+	ox := dst.Min.X + (dst.Dx()-w)/2
+	oy := dst.Min.Y + (dst.Dy()-h)/2
+	blit(gtx, out, image.Rect(ox, oy, ox+w, oy+h))
+}
+
 // scrub registra drag horizontal em r e atualiza f.val (0..1) + commit.
 func (ui *uiState) scrub(gtx layout.Context, f *fader, r image.Rectangle) {
 	cs := clip.Rect(r).Push(gtx.Ops)
