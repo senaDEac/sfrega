@@ -262,20 +262,21 @@ func (ui *uiState) ovlBar(gtx layout.Context, r image.Rectangle) {
 
 	ui.spr(gtx, "MAIN", R(0, 0, 275, 12), r)
 
-	// ---- decoração: logotipo "winamp" (bitmap TITLEBAR colado após o wave) ----
-	logoR := R(18, 5, 42, 7) // dst real do sprFit — x18-60
+	// ---- decoração: logotipo "winamp" — 2px após o wave, antes dos botões ----
+	logoR := R(25, 5, 42, 7) // x25-67: wave termina em x23 (+2px), botões em x72 (+5px)
 	ui.sprFit(gtx, "TITLEBAR", R(144, 5, 40, 6), logoR)
 
-	// botão do menu
-	if ui.spriteBtn(gtx, &ui.ovlFullBtns[0], "TITLEBAR", R(2, 2, 14, 14),
+	// botão do menu — mesmo tamanho dos botões de transporte (21x17)
+	waveR := R(2, 1, 21, 17)
+	if ui.spriteBtn(gtx, &ui.ovlFullBtns[0], "TITLEBAR", waveR,
 		R(27, 0, 16, 16), R(27, 0, 16, 16)) {
 		ui.ovlPost(ui.toggleMenu)
 	}
 
 	// ---- transporte equidistante no espaço livre (menu → spectrum):
 	// prev, play, pause, stop, next — 17x17, gap uniforme ----
-	const blkX0, blkX1 = 62, 203 // após o logo winamp, antes do spectrum
-	btnW := 17
+	const blkX0, blkX1 = 72, 203 // 5px após o fim do logo, antes do spectrum
+	btnW := 21                   // 17 + 2px de cada lado
 	gap := (blkX1 - blkX0 - 5*btnW) / 4
 	type tb struct {
 		b   *uibtn
@@ -299,14 +300,9 @@ func (ui *uiState) ovlBar(gtx layout.Context, r image.Rectangle) {
 		}
 	}
 
-	// ---- VU spectrum com borda vermelha (antes do 2x/1x) ----
+	// ---- VU spectrum (antes do 2x/1x) ----
 	specR := R(207, 1, 36, 16)
 	ui.spectrumDrawP(gtx, specR, &ui.ovlSpecPeaks, &ui.ovlSpecCap)
-	rectBorder(gtx, specR, color.NRGBA{R: 0xFF, G: 0x30, B: 0x30, A: 0xFF})
-
-	// bordas: winamp branca, wave amarela (por último p/ não serem cobertas)
-	rectBorder(gtx, logoR, color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF})
-	rectBorder(gtx, R(2, 2, 14, 14), color.NRGBA{R: 0xFF, G: 0xD0, B: 0x20, A: 0xFF})
 
 	// ---- 2x/1x: desenhado p/ ficar idêntico ao shade do app (desligado no Android) ----
 	ui.spriteBtn(gtx, &ui.ovlFullBtns[2], "TITLEBAR", R(247, 3, 12, 12),
@@ -441,9 +437,7 @@ func (ui *uiState) ovlFullUI(gtx layout.Context) {
 	ui.ovlLcd(gtx)
 	// espectro do clone: arrays próprios do overlay (ovlSpec*) — a race
 	// que omitia este desenho foi resolvida por spectrumDrawP
-	specR := R(22, 39, 82, 22)
-	ui.spectrumDrawP(gtx, specR, &ui.ovlSpecPeaks, &ui.ovlSpecCap)
-	rectBorder(gtx, specR, color.NRGBA{R: 0xFF, G: 0x30, B: 0x30, A: 0xFF})
+	ui.spectrumDrawP(gtx, R(22, 39, 82, 22), &ui.ovlSpecPeaks, &ui.ovlSpecCap)
 	ui.infoRight(gtx)
 
 	// ---- volume + balance (ovlVol/ovlBal) ----
