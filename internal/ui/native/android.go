@@ -316,28 +316,27 @@ func (ui *uiState) layoutAndroid(gtx layout.Context, e app.FrameEvent) {
 		return
 	}
 
+	// no Android todos os painéis usam a MESMA caixa lógica (largura toda
+	// x 240, colada logo abaixo do player) — tamanho e posição idênticos.
+	panelH := avail
+	if panelH > 240 {
+		panelH = 240
+	}
+
 	// clip impede o painel de invadir a área do player
 	cc := clip.Rect(image.Rect(0, top, lw, lh)).Push(gtx.Ops)
 	poff2 := op.Offset(image.Pt(0, top)).Push(gtx.Ops)
-	pc := mk(lw, avail)
+	pc := mk(lw, panelH)
 
 	switch {
 	case ui.panelPL != nil:
 		ui.panelPL.layoutPL(pc)
 	case ui.panelKind == panelEQ:
-		x := (lw - 275) / 2
-		if x < 0 {
-			x = 0
-		}
-		eoff := op.Offset(image.Pt(x, 0)).Push(gtx.Ops)
+		eoff := op.Offset(image.Pt((lw-275)/2, (panelH-116)/2)).Push(gtx.Ops)
 		ui.layoutEQ(mk(275, 116))
 		eoff.Pop()
 	case ui.panelKind == panelMenu:
-		x := (lw - 275) / 2
-		if x < 0 {
-			x = 0
-		}
-		moff := op.Offset(image.Pt(x, 0)).Push(gtx.Ops)
+		moff := op.Offset(image.Pt((lw-275)/2, (panelH-232)/2)).Push(gtx.Ops)
 		ui.layoutMenu(mk(275, 232))
 		moff.Pop()
 	}

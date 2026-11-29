@@ -36,18 +36,24 @@ func (ui *uiState) layoutMain(gtx layout.Context) {
 		ui.toggleMenu()
 	}
 	if ui.spriteBtn(gtx, &ui.btnMin, "TITLEBAR", R(244, 3, 9, 9), R(9, 0, 9, 9), R(9, 9, 9, 9)) {
-		minimizeWindow(ui.winMain)
+		if !androidUI() {
+			minimizeWindow(ui.winMain)
+		}
 	}
 	if ui.spriteBtn(gtx, &ui.btnSize, "TITLEBAR", R(254, 3, 9, 9), R(0, 18, 9, 9), R(9, 18, 9, 9)) {
-		toggleWindowScale(&ui.mainScale, ui.winMain, unit.Dp(275), unit.Dp(107))
-		saveMainScale(ui.mainScale)
+		if !androidUI() {
+			toggleWindowScale(&ui.mainScale, ui.winMain, unit.Dp(275), unit.Dp(107))
+			saveMainScale(ui.mainScale)
+		}
 	}
 	if ui.spriteBtn(gtx, &ui.btnClose, "TITLEBAR", R(264, 3, 9, 9), R(18, 0, 9, 9), R(18, 9, 9, 9)) {
 		ui.winMain.Perform(system.ActionClose)
 	}
 	if androidUI() {
-		shadeCloseZone(gtx, R(262, 0, 13, 11), &ui.shadeMain, &ui.tagShadeClose,
-			func() { ui.winMain.Perform(system.ActionClose) })
+		// botões de janela no Android: tocar ou segurar alterna o overlay
+		shadeBtnZone(gtx, R(243, 0, 32, 11), &ui.shadeBtns, &ui.tagShadeClose,
+			zoneAct{1e9, ui.toggleOverlay},
+		)
 	}
 
 	// ---- clutter bar (decorativo) ----
@@ -133,9 +139,9 @@ func (ui *uiState) shadeBar(gtx layout.Context, r image.Rectangle) {
 		R(23, 62, 23, 11), R(69, 61, 23, 11), R(23, 73, 23, 11), R(69, 72, 23, 11),
 		func() { ui.plMain.toggle() })
 
-	// ---- 2x/1x (mesmo sprite do botão size da titlebar) ----
+	// ---- 2x/1x (mesmo sprite do botão size da titlebar) — desligado no Android ----
 	if ui.spriteBtn(gtx, &ui.btnSize, "TITLEBAR", R(247, 3, 12, 12),
-		R(0, 18, 9, 9), R(9, 18, 9, 9)) {
+		R(0, 18, 9, 9), R(9, 18, 9, 9)) && !androidUI() {
 		h := unit.Dp(107)
 		if ui.shadeMain.on {
 			h = unit.Dp(18)
@@ -151,8 +157,9 @@ func (ui *uiState) shadeBar(gtx layout.Context, r image.Rectangle) {
 		ui.winMain.Perform(system.ActionClose)
 	}
 	if androidUI() {
-		shadeCloseZone(gtx, R(259, 0, 16, 18), &ui.shadeMain, &ui.tagShadeClose,
-			func() { ui.winMain.Perform(system.ActionClose) })
+		shadeBtnZone(gtx, R(245, 0, 30, 18), &ui.shadeBtns, &ui.tagShadeClose,
+			zoneAct{1e9, ui.toggleOverlay},
+		)
 	}
 
 }

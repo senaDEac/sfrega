@@ -163,34 +163,20 @@ func (ui *uiState) layoutOvl(gtx layout.Context, e app.FrameEvent) {
 
 	op.Affine(f32.Affine2D{}.Scale(f32.Pt(0, 0), f32.Pt(s, s))).Add(gtx.Ops)
 
-	// faixa de arrasto: 36px físicos (DRAG_PX do Java) => 36/s lógicos.
-	// O clear do surface é branco opaco — preenchemos a faixa com o topo
-	// do sprite MAIN para não aparecer uma barra branca sobre o player.
-	strip := int(float32(36) / s)
-	stripSrc := strip
-	if stripSrc > 107 {
-		stripSrc = 107
-	}
-	if stripSrc > 0 {
-		ui.spr(gtx, "MAIN", image.Rect(0, 0, 275, stripSrc), image.Rect(0, 0, 275, strip))
-	}
-
-	// alça de arrasto visível: 3 tracinhos centrados no topo
-	dot := color.NRGBA{R: 0xAA, G: 0xAA, B: 0xB0, A: 0x99}
-	dw := 18
-	dx0 := lw/2 - dw/2
-	for i := 0; i < 3; i++ {
-		cx := dx0 + i*7
-		fillRect(gtx.Ops, image.Rect(cx, 4, cx+5, 6), dot)
-	}
-
-	off := op.Offset(image.Pt(0, strip)).Push(gtx.Ops)
-	if ovlFullOn() {
+	// modo full: a janela do overlay é EXATAMENTE o retângulo do player
+	// (mesma posição/tamanho) — dá a impressão de que o player "virou"
+	// overlay. O drag fica na titlebar (o Java reserva essa faixa).
+	// modo compacto: barra 275x18 no topo + strip invisível de drag
+	// (36px físicos) reservada pelo Java na parte de baixo.
+	full := ovlFullOn()
+	if full {
 		ui.ovlFullUI(gtx)
-	} else {
-		ui.ovlBar(gtx, image.Rect(0, 0, 275, 18))
+		return
 	}
-	off.Pop()
+	// compacto: a barra desenha no topo (alinhada com o player); os
+	// 36px físicos restantes ficam embaixo, invisíveis — é a área de
+	// drag reservada pelo Java (sem desenho = sem faixa branca/tema)
+	ui.ovlBar(gtx, image.Rect(0, 0, 275, 18))
 }
 
 // ovlPost enfileira uma ação para executar no loop da janela principal —
@@ -205,15 +191,24 @@ func (ui *uiState) ovlPost(fn func()) {
 	}
 }
 
-// ovlBar é a versão compacta da shadeBar para o overlay: transporte,
-// VU, volume e fechar — sem EQ/PL/menu (painéis ficam no app principal).
-// Usa widgets próprios (ovlBtns/ovlVol): os da janela principal são
-// dirigidos por outro loop de eventos e compartilhá-los causa race.
+// ovlBar é a shadeBar idêntica para o overlay compacto: mesma decoração,
+// menu, transporte, VU, volume, EQ/PL e fechar — com widgets próprios
+// (ovlBtns/ovlVol/ovlFullBtns/ovlSpec*) e ações serializadas via ovlPost.
 func (ui *uiState) ovlBar(gtx layout.Context, r image.Rectangle) {
 	R := func(x, y, w, h int) image.Rectangle { return image.Rect(x, y, x+w, y+h) }
 
 	ui.spr(gtx, "MAIN", R(0, 0, 275, 12), r)
 
+	// ---- decorações: ícone de onda (menu) + logotipo "winamp" ----
+	ui.sprFit(gtx, "TITLEBAR", R(144, 5, 40, 6), R(18, 5, 42, 7))
+
+	// botão do menu
+	if ui.spriteBtn(gtx, &ui.ovlFullBtns[0], "TITLEBAR", R(2, 2, 14, 14),
+		R(27, 0, 16, 16), R(27, 0, 16, 16)) {
+		ui.ovlPost(ui.toggleMenu)
+	}
+
+	// ---- transporte: prev, play, pause, stop, next, eject (CBUTTONS 12px) ----
 	type tb struct {
 		b   *uibtn
 		x   int
@@ -240,9 +235,10 @@ func (ui *uiState) ovlBar(gtx layout.Context, r image.Rectangle) {
 		post(ui.eject)
 	}
 
-	// spectrumDraw desativado no overlay: corrompe ops (panic decode)
-	//fillRect(gtx.Ops, R(149, 1, 36, 16), color.NRGBA{R: 0, G: 0, B: 0, A: 0})
+	// ---- VU spectrum (picos próprios do overlay — sem race com a principal) ----
+	ui.spectrumDrawP(gtx, R(149, 1, 36, 16), &ui.ovlSpecPeaks, &ui.ovlSpecCap)
 
+	// ---- volume (mini slider) ----
 	volR := R(187, 6, 28, 6)
 	fillRect(gtx.Ops, volR, color.NRGBA{R: 0x18, G: 0x1C, B: 0x28, A: 0xFF})
 	vw := int(ui.ovlVol.val * 28)
@@ -252,7 +248,19 @@ func (ui *uiState) ovlBar(gtx layout.Context, r image.Rectangle) {
 	}
 	ui.scrub(gtx, &ui.ovlVol, R(187, 4, 28, 10))
 
-	// fechar: apaga a flag — o ticker derruba ovlWin e o serviço remove a view
+	// ---- EQ / PL ----
+	ui.ovlEqplBtn(gtx, &ui.ovlFullBtns[6], "SHUFREP", R(217, 4, 12, 10), ui.eqOpen,
+		R(0, 62, 23, 11), R(46, 61, 23, 11), R(0, 73, 23, 11), R(46, 72, 23, 11),
+		ui.toggleEQ)
+	ui.ovlEqplBtn(gtx, &ui.ovlFullBtns[7], "SHUFREP", R(231, 4, 12, 10), ui.plMain.plOpen,
+		R(23, 62, 23, 11), R(69, 61, 23, 11), R(23, 73, 23, 11), R(69, 72, 23, 11),
+		ui.plMain.toggle)
+
+	// ---- 2x/1x: desenhado p/ ficar idêntico ao shade do app (desligado no Android) ----
+	ui.spriteBtn(gtx, &ui.ovlFullBtns[2], "TITLEBAR", R(247, 3, 12, 12),
+		R(0, 18, 9, 9), R(9, 18, 9, 9))
+
+	// ---- fechar: apaga a flag — o ticker derruba ovlWin e o serviço remove a view
 	if ui.spriteBtn(gtx, &ui.ovlBtns[6], "TITLEBAR", R(261, 3, 12, 12),
 		R(18, 0, 9, 9), R(18, 9, 9, 9)) {
 		_ = os.Remove(ovlFlagPath())
@@ -362,21 +370,23 @@ func (ui *uiState) ovlFullUI(gtx layout.Context) {
 		R(0, 0, 9, 9), R(0, 9, 9, 9)) {
 		post(ui.toggleMenu)
 	}
+	// cluster de botões de janela: no Android 2x/1x e minimizar são
+	// desligados — os três apenas fecham o overlay (mesma ação do ✕)
+	closeOvl := func() {
+		_ = os.Remove(ovlFlagPath())
+		_ = os.Remove(ovlFullPath())
+	}
 	if ui.spriteBtn(gtx, &ui.ovlFullBtns[1], "TITLEBAR", R(244, 3, 9, 9),
 		R(9, 0, 9, 9), R(9, 9, 9, 9)) {
-		post(func() { minimizeWindow(ui.winMain) })
+		closeOvl()
 	}
 	if ui.spriteBtn(gtx, &ui.ovlFullBtns[2], "TITLEBAR", R(254, 3, 9, 9),
 		R(0, 18, 9, 9), R(9, 18, 9, 9)) {
-		post(func() {
-			toggleWindowScale(&ui.mainScale, ui.winMain, unit.Dp(275), unit.Dp(107))
-			saveMainScale(ui.mainScale)
-		})
+		closeOvl()
 	}
 	if ui.spriteBtn(gtx, &ui.ovlFullBtns[3], "TITLEBAR", R(264, 3, 9, 9),
 		R(18, 0, 9, 9), R(18, 9, 9, 9)) {
-		_ = os.Remove(ovlFlagPath())
-		_ = os.Remove(ovlFullPath())
+		closeOvl()
 	}
 
 	ui.ovlLcd(gtx)

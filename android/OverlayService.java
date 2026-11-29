@@ -39,7 +39,6 @@ public class OverlayService extends Service {
 	private WindowManager.LayoutParams params;
 	private Handler poller;
 	private long lastPickMtime;
-	private boolean appHidden;
 	private boolean starting;
 	// main.ready precisa ser DESTE processo: um arquivo velho de run
 	// anterior não pode liberar a criação da view (race do rendezvous)
@@ -103,6 +102,12 @@ public class OverlayService extends Service {
 			@Override public void run() {
 				File ready = new File(getFilesDir(), "main.ready");
 				if ((ready.exists() && ready.lastModified() > PROC_START_WALL) || ++tries > 80) {
+					// flag pode ter desligado durante a espera — sem view
+					// não há o que parear; o próximo maybeStart tenta de novo
+					if (!new File(getFilesDir(), FLAG).exists()) {
+						starting = false;
+						return;
+					}
 					setupView();
 				} else {
 					h.postDelayed(this, 250);
@@ -154,7 +159,9 @@ public class OverlayService extends Service {
 					| WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
 				PixelFormat.TRANSLUCENT);
 			params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-			params.y = 140;
+			// posição inicial = exatamente onde o player está na janela
+			// principal: base da status bar, largura total (x=0 pelo gravity)
+			params.y = statusBarH();
 			wm.addView(view, params);
 			// equivalente a onStart/onResume da Activity: sem isso o Go nunca
 			// recebe FrameEvents (w.started/w.visible ficam falsos)
@@ -171,7 +178,7 @@ public class OverlayService extends Service {
 				@Override public boolean onTouch(View v, MotionEvent ev) {
 					switch (ev.getAction()) {
 					case MotionEvent.ACTION_DOWN:
-						if (ev.getY() > DRAG_PX) return false;
+						if (!inDragZone(ev)) return false;
 						downX = ev.getRawX(); downY = ev.getRawY();
 						startY = params.y;
 						downAt = System.currentTimeMillis();
@@ -189,12 +196,8 @@ public class OverlayService extends Service {
 						// app: se a janela subir além dela, a faixa de drag
 						// fica coberta e o overlay não pode mais ser movido.
 						// Limite = base da status bar.
-						int sbH = 0;
-						int sbId = getResources().getIdentifier(
-							"status_bar_height", "dimen", "android");
-						if (sbId > 0) sbH = getResources().getDimensionPixelSize(sbId);
-						int minY = sbH;
-						int maxY = getResources().getDisplayMetrics().heightPixels - DRAG_PX;
+						int minY = statusBarH();
+						int maxY = getResources().getDisplayMetrics().heightPixels - params.height;
 						if (ny < minY) ny = minY;
 						if (ny > maxY) ny = maxY;
 						params.y = ny;
@@ -228,6 +231,7 @@ public class OverlayService extends Service {
 					return false;
 				}
 			});
+			starting = false;
 		} catch (Throwable t) {
 			t.printStackTrace();
 			starting = false;
@@ -273,11 +277,35 @@ public class OverlayService extends Service {
 		return displayW;
 	}
 
-	// altura da janela em px: strip + barra compacta ou player completo
+	// altura da janela em px. Modo full = EXATAMENTE o retângulo do player
+	// (107 lógico escalado); compacto = strip de drag + barra.
 	private int heightFor(int w) {
 		float scale = w / 275f;
-		boolean full = new File(getFilesDir(), FULL).exists();
-		return DRAG_PX + (int) Math.ceil((full ? 107 : 18) * scale) + (full ? 0 : 12);
+		return new File(getFilesDir(), FULL).exists()
+			? (int) Math.ceil(107 * scale)
+			: DRAG_PX + (int) Math.ceil(18 * scale);
+	}
+
+	private int statusBarH() {
+		int id = getResources().getIdentifier(
+			"status_bar_height", "dimen", "android");
+		return id > 0 ? getResources().getDimensionPixelSize(id) : 0;
+	}
+
+	// zona de drag por modo:
+	// - full: a janela É o player — o drag fica na titlebar (y<=11 lógico),
+	//   exceto os botões das bordas (menu à esquerda, cluster de janela à
+	//   direita), que precisam chegar ao Go.
+	// - compacto: a strip de DRAG_PX px no topo.
+	private boolean inDragZone(MotionEvent ev) {
+		float s = params.width / 275f;
+		if (new File(getFilesDir(), FULL).exists()) {
+			float lx = ev.getX() / s, ly = ev.getY() / s;
+			return ly <= 11 && lx >= 17 && lx <= 242;
+		}
+		// compacto: a janela é barra (topo) + strip invisível de drag
+		// embaixo — a barra fica alinhada com o topo do player
+		return ev.getY() > params.height - DRAG_PX;
 	}
 
 	private void toggleFull() {
@@ -301,30 +329,8 @@ public class OverlayService extends Service {
 		poller.postDelayed(new Runnable() {
 			@Override public void run() {
 				if (!new File(getFilesDir(), FLAG).exists()) {
-					// overlay desligado: se tínhos mandado o app p/ trás,
-					// traz de volta (vice-versa do comportamento abaixo)
-					if (appHidden) {
-						appHidden = false;
-						try {
-							Intent ri = new Intent(OverlayService.this, GioActivity.class);
-							ri.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-								| Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
-							startActivity(ri);
-						} catch (Throwable ignored) {}
-					}
 					cleanup();
 					return;
-				}
-				// overlay ligado: esconde a janela do app (vai p/ recents,
-				// como o botão home) — a winMain não morre, só fica oculta;
-				// o Go segue rodando e o overlay continua flutuando.
-				if (!appHidden) {
-					try {
-						if (GioActivity.inst != null
-							&& GioActivity.inst.moveTaskToBack(true)) {
-							appHidden = true;
-						}
-					} catch (Throwable ignored) {}
 				}
 				// se a janela principal mudou de tamanho (ex.: botão 2x),
 				// o overlay acompanha — mesma largura = mesmo desenho
@@ -334,10 +340,7 @@ public class OverlayService extends Service {
 					// se a janela ficou acima da status bar (build antigo
 					// ou posição salva), traz de volta p/ baixo dela —
 					// senão a faixa de drag fica inalcançável
-					int sbH = 0;
-					int sbId = getResources().getIdentifier(
-						"status_bar_height", "dimen", "android");
-					if (sbId > 0) sbH = getResources().getDimensionPixelSize(sbId);
+					int sbH = statusBarH();
 					boolean fixY = params.y < sbH;
 					if (fixY) params.y = sbH;
 					if (w != params.width || h != params.height || fixY) {
@@ -355,7 +358,6 @@ public class OverlayService extends Service {
 						Intent pi = new Intent(OverlayService.this, GioActivity.class);
 						pi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 						startActivity(pi);
-						appHidden = false; // picker precisa do app visível
 					} catch (Throwable ignored) {}
 				}
 				poller.postDelayed(this, 500);
@@ -365,6 +367,7 @@ public class OverlayService extends Service {
 
 	private void cleanup() {
 		hideCircle();
+		starting = false;
 		try {
 			if (view != null) {
 				view.destroy();

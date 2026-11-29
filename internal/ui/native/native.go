@@ -183,6 +183,8 @@ type uiState struct {
 	ovlMarqueeTitle string
 	ovlMarqueeW    int
 	ovlMarqueeX    int
+	ovlSpecPeaks   [spectrum.Bands]float32
+	ovlSpecCap     [spectrum.Bands]float32
 
 	// widgets EQ
 	eqSliders                       [10]fader
@@ -198,6 +200,7 @@ type uiState struct {
 	shapeMu sync.Mutex // text.Shaper não é thread-safe (3 janelas)
 
 	shadeMain, shadeEQ shadeClk
+	shadeBtns          shadeClk // zona dos botões de janela (Android: alterna overlay)
 
 	// menu suspenso do winshade (ícone de onda → janela Menu)
 	btnWave      uibtn
@@ -863,11 +866,19 @@ func dragAreaX11(gtx layout.Context, r image.Rectangle, sc *shadeClk, tag event.
 	}
 }
 
-// shadeCloseZone é a variante Android do dragAreaX11 para a zona do botão
-// fechar (e arredores): círculo verde no press, long-press de 3s alterna o
-// shade (e suprime o fechamento); toque rápido executa onClose.
-// Deve ser registrada DEPOIS do spriteBtn do fechar para capturar os eventos.
-func shadeCloseZone(gtx layout.Context, r image.Rectangle, sc *shadeClk, tag event.Tag, onClose func()) {
+// zoneAct mapeia uma faixa de X do press para a ação do botão.
+// O primeiro com maxX > pressPos.X vence; use 1e9 p/ o último (fechar).
+type zoneAct struct {
+	maxX float32
+	fn   func()
+}
+
+// shadeBtnZone é a variante Android do dragAreaX11 para a zona dos botões
+// de janela (min/size/close e arredores): círculo verde no press,
+// long-press de 3s alterna o shade (e suprime o clique); toque rápido
+// executa a ação do botão cuja faixa contém o X do press.
+// Deve ser registrada DEPOIS dos spriteBtns para capturar os eventos.
+func shadeBtnZone(gtx layout.Context, r image.Rectangle, sc *shadeClk, tag event.Tag, acts ...zoneAct) {
 	if r.Empty() {
 		return
 	}
@@ -911,8 +922,13 @@ func shadeCloseZone(gtx layout.Context, r image.Rectangle, sc *shadeClk, tag eve
 		case pointer.Release:
 			sc.holdCancel()
 			sc.pressed = false
-			if sc.zPrimary && !sc.zMoved && !sc.holdFired && onClose != nil {
-				onClose()
+			if sc.zPrimary && !sc.zMoved && !sc.holdFired {
+				for _, a := range acts {
+					if sc.pressPos.X < a.maxX {
+						a.fn()
+						break
+					}
+				}
 			}
 		case pointer.Cancel:
 			sc.holdCancel()
@@ -940,6 +956,7 @@ type shadeClk struct {
 	holdFired  bool          // long-press disparou neste press (zona close suprime o clique)
 	zMoved     bool          // drag >12px na zona close
 	zPrimary   bool          // press primário na zona close
+	flipFn     func()        // se setado, o long-press chama isto em vez de flip()
 }
 
 // flip alterna o shade (chamado no loop de eventos).
@@ -965,7 +982,11 @@ func (sc *shadeClk) holdArm() {
 		if sc.post != nil {
 			sc.post(func() {
 				sc.holdFired = true
-				sc.flip()
+				if sc.flipFn != nil {
+					sc.flipFn()
+				} else {
+					sc.flip()
+				}
 			})
 		}
 	})
@@ -1151,6 +1172,8 @@ func Run(p *player.Player, musicDirs []string) error {
 	ui.mainCmd = make(chan func(), 32)
 	ui.shadeMain.post = ui.postMain
 	ui.shadeEQ.post = ui.postMain
+	ui.shadeBtns.post = ui.postMain
+	ui.shadeBtns.flipFn = ui.toggleOverlay
 	_ = os.Remove(mainReadyPath()) // stale de run anterior não vale
 	ui.ovlVol.val = 1.0
 	ui.ovlVol.commit = func(v float32) {
@@ -1756,6 +1779,12 @@ func (ui *uiState) spriteBtn(gtx layout.Context, b *uibtn, name string, dst imag
 // original (barras pretas + paleta VISCOLOR por altura); com variante
 // (~/.local/share/sfrega/spectrum/<nome>/) aplica config.json + PNGs.
 func (ui *uiState) spectrumDraw(gtx layout.Context, r image.Rectangle) {
+	ui.spectrumDrawP(gtx, r, &ui.specPeaks, &ui.specCap)
+}
+
+// spectrumDrawP é spectrumDraw com arrays de pico/capa próprios — o
+// overlay (outro event loop) não pode mutar os da janela principal.
+func (ui *uiState) spectrumDrawP(gtx layout.Context, r image.Rectangle, peaks, cap *[spectrum.Bands]float32) {
 	spec := ui.spec
 	if spec != nil && spec.BgImg != nil {
 		blit(gtx, spec.BgImg, r)
@@ -1813,21 +1842,21 @@ func (ui *uiState) spectrumDraw(gtx layout.Context, r image.Rectangle) {
 		}
 		// pico com decaimento; a capa branca persegue com atraso
 		if peakOn {
-			if v > ui.specPeaks[i] {
-				ui.specPeaks[i] = v
+			if v > (*peaks)[i] {
+				(*peaks)[i] = v
 			} else {
-				ui.specPeaks[i] *= effFall
+				(*peaks)[i] *= effFall
 			}
 			// capa: sobe rápido, desce devagar (atraso visual)
-			d := ui.specPeaks[i] - ui.specCap[i]
+			d := (*peaks)[i] - (*cap)[i]
 			if d > 0 {
-				ui.specCap[i] += d * 0.3
+				(*cap)[i] += d * 0.3
 			} else {
-				ui.specCap[i] += d * 0.04
+				(*cap)[i] += d * 0.04
 			}
 		} else {
-			ui.specPeaks[i] = 0
-			ui.specCap[i] = 0
+			(*peaks)[i] = 0
+			(*cap)[i] = 0
 		}
 		bh := v * h * 1.2
 		if bh > h {
@@ -1874,8 +1903,8 @@ func (ui *uiState) spectrumDraw(gtx layout.Context, r image.Rectangle) {
 			}
 		}
 		// capa de pico branca, exatamente 1px, na posição atrasada
-		if peakOn && ui.specCap[i] > v+0.01 {
-			py := int(specLevelY(dir, mid, h, ui.specCap[i]))
+		if peakOn && (*cap)[i] > v+0.01 {
+			py := int(specLevelY(dir, mid, h, (*cap)[i]))
 			if py < r.Min.Y {
 				py = r.Min.Y
 			}
