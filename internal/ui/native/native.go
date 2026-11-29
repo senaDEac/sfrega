@@ -1171,6 +1171,21 @@ func Run(p *player.Player, musicDirs []string) error {
 	ui.volDrag.commit = func(v float32) { p.SetVolume(v) }
 	ui.ovlCmd = make(chan func(), 32)
 	ui.mainCmd = make(chan func(), 32)
+	if androidUI() {
+		// ovl.menutap: o Java grava ao tocar no botão wave da barra
+		// compacta (a área é dele — drag+círculo). Poller dedicado:
+		// nem o overlay nem a janela principal podem estar animando
+		// (paused/background) e frames podem não chegar p/ ler o arquivo.
+		go func() {
+			for {
+				time.Sleep(120 * time.Millisecond)
+				if _, err := os.Stat(ovlMenuTapPath()); err == nil {
+					_ = os.Remove(ovlMenuTapPath())
+					ui.ovlPost(ui.toggleMenu)
+				}
+			}
+		}()
+	}
 	ui.shadeMain.post = ui.postMain
 	ui.shadeEQ.post = ui.postMain
 	ui.shadeBtns.post = ui.postMain

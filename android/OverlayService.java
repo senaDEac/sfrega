@@ -181,6 +181,8 @@ public class OverlayService extends Service {
 				private int startY;
 				private boolean dragging;
 				private boolean closeTouch;
+				private boolean waveZone;
+				private float downLX, downLY;
 				private long downAt;
 				private float upX, upY;
 				private long lastTapAt;
@@ -201,6 +203,9 @@ public class OverlayService extends Service {
 						startY = params.y;
 						downAt = System.currentTimeMillis();
 						dragging = true;
+						waveZone = inWaveZone(ev);
+						float vs = params.width / 275f;
+						downLX = ev.getX() / vs; downLY = ev.getY() / vs;
 						showCircle(ev.getRawX(), ev.getRawY());
 						return true;
 					case MotionEvent.ACTION_MOVE:
@@ -248,7 +253,12 @@ public class OverlayService extends Service {
 							long now = System.currentTimeMillis();
 							float dx = ev.getRawX() - downX, dy = ev.getRawY() - downY;
 							boolean tap = now - downAt < 400 && Math.abs(dx) < 24 && Math.abs(dy) < 24;
-							if (tap) {
+							if (tap && waveZone) {
+								// zona wave+logo: toque no botão wave (x<=26
+								// lógicos) pede menu ao Go via arquivo-sinal;
+								// o resto é decoração (só círculo+drag)
+								if (downLX <= 26) writeMenuTap();
+							} else if (tap) {
 								float tx = ev.getRawX(), ty = ev.getRawY();
 								if (now - lastTapAt < 450
 									&& Math.abs(tx - lastTapX) < 40
@@ -261,6 +271,7 @@ public class OverlayService extends Service {
 							}
 						}
 						dragging = false;
+						waveZone = false;
 						hideCircle();
 						return true;
 					}
@@ -412,8 +423,29 @@ public class OverlayService extends Service {
 			return ly <= 11 && lx >= 17 && lx <= 242;
 		}
 		// compacto: a janela é barra (topo) + strip invisível de drag
-		// embaixo — a barra fica alinhada com o topo do player
-		return ev.getY() > params.height - DRAG_PX;
+		// embaixo — a barra fica alinhada com o topo do player.
+		// A faixa wave+logo (esquerda da barra) também é drag: o botão
+		// wave e a decoração winamp são área morta para o Go.
+		return ev.getY() > params.height - DRAG_PX || inWaveZone(ev);
+	}
+
+	// faixa wave+logo da barra compacta: x0-70 lógicos (wave x2-23,
+	// logo x25-67, 2px de margem antes dos botões de transporte em x72),
+	// altura toda da barra (18 lógicos). Mostra círculo e arrasta como
+	// a strip; o toque sem arraste no botão wave (x<=26) grava
+	// ovl.menutap p/ o Go abrir o menu.
+	private boolean inWaveZone(MotionEvent ev) {
+		if (expandedNow() || appFg()) return false;
+		float s = params.width / 275f;
+		float lx = ev.getX() / s, ly = ev.getY() / s;
+		return lx <= 70 && ly >= 0 && ly <= 18;
+	}
+
+	private void writeMenuTap() {
+		try {
+			new File(getFilesDir(), "ovl.menutap").createNewFile();
+			android.util.Log.i("OvlSvc", "menutap gravado");
+		} catch (Throwable ignored) {}
 	}
 
 	// região do cluster "2x/1x + fechar" — os botões são decorativos e o

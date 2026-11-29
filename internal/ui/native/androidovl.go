@@ -61,6 +61,17 @@ func appFgPath() string {
 	return filepath.Join(home, "appfg.flag")
 }
 
+// ovlMenuTapPath é o arquivo-sinal do toque no botão wave da barra
+// compacta: o Java consome a área (drag+círculo) e grava o arquivo —
+// o Go lê aqui e abre o menu no loop principal.
+func ovlMenuTapPath() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = "/tmp"
+	}
+	return filepath.Join(home, "ovl.menutap")
+}
+
 func appFg() bool {
 	_, err := os.Stat(appFgPath())
 	return err == nil
