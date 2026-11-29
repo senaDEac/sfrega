@@ -38,6 +38,38 @@ new = "\t\tContext context = getContext();\n\t\tif (!(context instanceof Activit
 assert old in s, "padrao nao achado"
 open(p, "w").write(s.replace(old, new, 1))
 PY
+# Serializa as chamadas nativas de evento (on*(nhandle...)) por view:
+# callbacks como onWindowInsets podem chegar de threadsBinder fora da UI
+# e o eventLoop do Go (FlushEvents) não é thread-safe — duas chamadas
+# concorrentes entregavam FrameEvents em paralelo e corrompiam os ops
+# (panic slice bounds out of range no Decode).
+python3 - "$WORK/src/org/gioui/GioView.java" <<'PY3'
+import re, sys
+p = sys.argv[1]
+s = open(p).read()
+anchor = "public final class GioView extends SurfaceView implements Choreographer.FrameCallback {"
+assert anchor in s, "classe nao achada"
+s = s.replace(anchor, anchor + "\n\tprivate final Object nlock = new Object(); // serializa callbacks JNI", 1)
+lines = s.split("\n")
+out = []
+i = 0
+pat = re.compile(r"^\s*(return\s+)?(this\.)?on[A-Z]\w*\(nhandle")
+while i < len(lines):
+    line = lines[i]
+    if pat.search(line):
+        stmt = line
+        while ";" not in stmt and i + 1 < len(lines):
+            i += 1
+            stmt += "\n" + lines[i]
+        indent = line[:len(line) - len(line.lstrip())]
+        out.append(indent + "synchronized (nlock) {")
+        out.append(stmt)
+        out.append(indent + "}")
+    else:
+        out.append(line)
+    i += 1
+open(p, "w").write("\n".join(out))
+PY3
 # pede permissão de mídia em runtime (Android 13+ / ≤12) + vigia ovl.flag p/ overlay
 # exporta o wallpaper do sistema p/ filesDir (fundo "transparente" do app)
 python3 - "$WORK/src/org/gioui/GioActivity.java" <<'PY'
