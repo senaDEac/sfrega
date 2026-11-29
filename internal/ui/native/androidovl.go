@@ -50,7 +50,28 @@ func ovlOffPath() string {
 	return filepath.Join(home, "ovl.off")
 }
 
+// appFgPath é gravado pela GioActivity: existe enquanto o app está em
+// foreground. Com o app ativo o overlay expande e trava sobre o player
+// (o OverlayService faz o mesmo — os dois lados precisam concordar).
+func appFgPath() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = "/tmp"
+	}
+	return filepath.Join(home, "appfg.flag")
+}
+
+func appFg() bool {
+	_, err := os.Stat(appFgPath())
+	return err == nil
+}
+
 func ovlFullOn() bool {
+	// app em foreground: overlay sempre expandido (clone do player,
+	// dockado pelo OverlayService). Em background vale o ovl.full.
+	if appFg() {
+		return true
+	}
 	_, err := os.Stat(ovlFullPath())
 	return err == nil
 }

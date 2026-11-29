@@ -30,6 +30,7 @@ public class OverlayService extends Service {
 	private static final String FLAG = "ovl.flag";
 	private static final String FULL = "ovl.full";
 	private static final String SIZE = "ovl.size";
+	private static final String APPFG = "appfg.flag";
 	private static final int DRAG_PX = 36; // faixa de drag (toque) no topo
 	private View circView;
 	private WindowManager.LayoutParams circParams;
@@ -38,6 +39,9 @@ public class OverlayService extends Service {
 	private GioView view;
 	private WindowManager.LayoutParams params;
 	private Handler poller;
+	// a GioView é criada na thread "ovl-view" — updateViewLayout só pode
+	// ser chamado nela (CalledFromWrongThreadException na main thread)
+	private Handler viewThread;
 	private long lastPickMtime;
 	private boolean starting;
 	// main.ready precisa ser DESTE processo: um arquivo velho de run
@@ -108,6 +112,7 @@ public class OverlayService extends Service {
 						starting = false;
 						return;
 					}
+					viewThread = h;
 					setupView();
 				} else {
 					h.postDelayed(this, 250);
@@ -196,12 +201,18 @@ public class OverlayService extends Service {
 						// app: se a janela subir além dela, a faixa de drag
 						// fica coberta e o overlay não pode mais ser movido.
 						// Limite = base da status bar.
-						int minY = statusBarH();
-						int maxY = getResources().getDisplayMetrics().heightPixels - params.height;
+						final int minY = statusBarH();
+						final int maxY = getResources().getDisplayMetrics().heightPixels - params.height;
 						if (ny < minY) ny = minY;
 						if (ny > maxY) ny = maxY;
-						params.y = ny;
-						wm.updateViewLayout(view, params);
+						final int fny = ny;
+						postLayout(new Runnable() {
+							@Override public void run() {
+								params.y = fny;
+								try { wm.updateViewLayout(view, params); }
+								catch (Throwable ignored) {}
+							}
+						});
 						return true;
 					case MotionEvent.ACTION_UP:
 					case MotionEvent.ACTION_CANCEL:
@@ -236,6 +247,16 @@ public class OverlayService extends Service {
 			t.printStackTrace();
 			starting = false;
 			stopSelf();
+		}
+	}
+
+	// executa na thread da view: único lugar onde params pode mudar e
+	// updateViewLayout ser chamado
+	private void postLayout(final Runnable r) {
+		if (viewThread != null) {
+			viewThread.post(r);
+		} else {
+			r.run();
 		}
 	}
 
@@ -277,11 +298,28 @@ public class OverlayService extends Service {
 		return displayW;
 	}
 
-	// altura da janela em px. Modo full = EXATAMENTE o retângulo do player
-	// (107 lógico escalado); compacto = strip de drag + barra.
+	// app em foreground (appfg.flag gravado pela GioActivity): o overlay
+	// expande p/ o retângulo exato do player, dockado e travado.
+	// Em background volta ao formato persistente (ovl.full) e à posição
+	// que o usuário deixou (savedY).
+	private boolean appFg() {
+		return new File(getFilesDir(), APPFG).exists();
+	}
+
+	private boolean expandedNow() {
+		return appFg() || new File(getFilesDir(), FULL).exists();
+	}
+
+	// posição do overlay antes do dock no player — restaurada ao voltar
+	// p/ background. Só tocada na thread da view (postLayout).
+	private int savedY = -1;
+	private boolean wasFg;
+
+	// altura da janela em px. Expandido = EXATAMENTE o retângulo do
+	// player (107 lógico escalado); compacto = strip de drag + barra.
 	private int heightFor(int w) {
 		float scale = w / 275f;
-		return new File(getFilesDir(), FULL).exists()
+		return expandedNow()
 			? (int) Math.ceil(107 * scale)
 			: DRAG_PX + (int) Math.ceil(18 * scale);
 	}
@@ -298,8 +336,9 @@ public class OverlayService extends Service {
 	//   direita), que precisam chegar ao Go.
 	// - compacto: a strip de DRAG_PX px no topo.
 	private boolean inDragZone(MotionEvent ev) {
+		if (appFg()) return false; // travado sobre o player
 		float s = params.width / 275f;
-		if (new File(getFilesDir(), FULL).exists()) {
+		if (expandedNow()) {
 			float lx = ev.getX() / s, ly = ev.getY() / s;
 			return ly <= 11 && lx >= 17 && lx <= 242;
 		}
@@ -317,10 +356,15 @@ public class OverlayService extends Service {
 			try { f.createNewFile(); } catch (Throwable ignored) {}
 		}
 		try {
-			params.height = heightFor(params.width);
-			wm.updateViewLayout(view, params);
 			// o Go precisa de um frame p/ reler o flag; invalidar o overlay
 			new File(getFilesDir(), "ovl.flag").setLastModified(System.currentTimeMillis());
+			postLayout(new Runnable() {
+				@Override public void run() {
+					params.height = heightFor(params.width);
+					try { wm.updateViewLayout(view, params); }
+					catch (Throwable ignored) {}
+				}
+			});
 		} catch (Throwable ignored) {}
 	}
 
@@ -333,21 +377,40 @@ public class OverlayService extends Service {
 					return;
 				}
 				// se a janela principal mudou de tamanho (ex.: botão 2x),
-				// o overlay acompanha — mesma largura = mesmo desenho
+				// o overlay acompanha — mesma largura = mesmo desenho.
+				// params só muda na thread da view (postLayout).
 				if (params != null && view != null) {
-					int w = mainWidth(getResources().getDisplayMetrics().widthPixels);
-					int h = heightFor(w);
-					// se a janela ficou acima da status bar (build antigo
-					// ou posição salva), traz de volta p/ baixo dela —
-					// senão a faixa de drag fica inalcançável
-					int sbH = statusBarH();
-					boolean fixY = params.y < sbH;
-					if (fixY) params.y = sbH;
-					if (w != params.width || h != params.height || fixY) {
-						params.width = w;
-						params.height = h;
-						try { wm.updateViewLayout(view, params); } catch (Throwable ignored) {}
-					}
+					postLayout(new Runnable() {
+						@Override public void run() {
+							int w = mainWidth(getResources().getDisplayMetrics().widthPixels);
+							int h = heightFor(w);
+							int sbH = statusBarH();
+							boolean fg = appFg();
+							boolean moved = false;
+							if (fg) {
+								// dock no player: lembra a posição p/ restaurar
+								if (!wasFg) savedY = params.y;
+								if (params.y != sbH) { params.y = sbH; moved = true; }
+							} else {
+								if (wasFg && savedY >= 0) {
+									params.y = savedY; savedY = -1; moved = true;
+								} else if (params.y < sbH) {
+									params.y = sbH; moved = true;
+								}
+							}
+							wasFg = fg;
+							if (w != params.width || h != params.height || moved) {
+								params.width = w;
+								params.height = h;
+								try {
+									wm.updateViewLayout(view, params);
+									android.util.Log.i("OvlSvc", "resized -> " + w + "x" + h);
+								} catch (Throwable t) {
+									android.util.Log.w("OvlSvc", "updateViewLayout falhou", t);
+								}
+							}
+						}
+					});
 				}
 				// pedido de seletor de arquivos (botão eject): traz a
 				// Activity p/ frente — ela abre o picker e grava picked.txt

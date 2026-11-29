@@ -104,6 +104,36 @@ add = """super.onCreate(state);
 assert old in s, "super.onCreate nao achado"
 open(p, "w").write(s.replace(old, add, 1))
 PY2
+# appfg.flag: OverlayService/Go sabem se o app está em foreground —
+# com o app ativo o overlay vira a barra compacta dockada no player.
+python3 - "$WORK/src/org/gioui/GioActivity.java" <<'PY4'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = """	@Override public void onPause() {
+        super.onPause();
+        view.pause();
+	}"""
+add = """	@Override public void onPause() {
+        super.onPause();
+        view.pause();
+        try { new java.io.File(getFilesDir(), "appfg.flag").delete(); } catch (Throwable ignored) {}
+	}"""
+assert old in s, "onPause nao achado"
+s = s.replace(old, add, 1)
+old = """	@Override public void onResume() {
+        super.onResume();
+        view.resume();
+	}"""
+add = """	@Override public void onResume() {
+        super.onResume();
+        view.resume();
+        try { new java.io.File(getFilesDir(), "appfg.flag").createNewFile(); } catch (Throwable ignored) {}
+	}"""
+assert old in s, "onResume nao achado"
+s = s.replace(old, add, 1)
+open(p, "w").write(s)
+PY4
 python3 - "$WORK/src/org/gioui/GioActivity.java" <<'PY3'
 import sys
 p = sys.argv[1]
