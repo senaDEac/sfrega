@@ -39,6 +39,17 @@ func ovlFullPath() string {
 	return filepath.Join(home, "ovl.full")
 }
 
+// ovlOffPath é o marcador de "usuário desligou": sem ele, o boot liga o
+// overlay por padrão (ovl.flag + ovl.full = player completo cobrindo o
+// player, mesmo tamanho).
+func ovlOffPath() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = "/tmp"
+	}
+	return filepath.Join(home, "ovl.off")
+}
+
 func ovlFullOn() bool {
 	_, err := os.Stat(ovlFullPath())
 	return err == nil
@@ -100,11 +111,18 @@ func (ui *uiState) toggleOverlay() {
 	open := ui.ovlWin != nil
 	ui.mu.Unlock()
 	if open {
-		_ = os.Remove(ovlFlagPath())
-		_ = os.Remove(ovlFullPath())
+		ui.ovlOff()
 		return
 	}
+	_ = os.Remove(ovlOffPath())
 	_ = os.WriteFile(ovlFlagPath(), []byte("1"), 0o644)
+}
+
+// ovlOff desliga o overlay e marca para não voltar no próximo boot.
+func (ui *uiState) ovlOff() {
+	_ = os.WriteFile(ovlOffPath(), []byte("1"), 0o644)
+	_ = os.Remove(ovlFlagPath())
+	_ = os.Remove(ovlFullPath())
 }
 
 // syncOverlay alinha ovlWin com a flag ovl.flag (chamado com ui.mu preso).
@@ -263,7 +281,7 @@ func (ui *uiState) ovlBar(gtx layout.Context, r image.Rectangle) {
 	// ---- fechar: apaga a flag — o ticker derruba ovlWin e o serviço remove a view
 	if ui.spriteBtn(gtx, &ui.ovlBtns[6], "TITLEBAR", R(261, 3, 12, 12),
 		R(18, 0, 9, 9), R(18, 9, 9, 9)) {
-		_ = os.Remove(ovlFlagPath())
+		ui.ovlOff()
 	}
 }
 
@@ -372,10 +390,7 @@ func (ui *uiState) ovlFullUI(gtx layout.Context) {
 	}
 	// cluster de botões de janela: no Android 2x/1x e minimizar são
 	// desligados — os três apenas fecham o overlay (mesma ação do ✕)
-	closeOvl := func() {
-		_ = os.Remove(ovlFlagPath())
-		_ = os.Remove(ovlFullPath())
-	}
+	closeOvl := func() { ui.ovlOff() }
 	if ui.spriteBtn(gtx, &ui.ovlFullBtns[1], "TITLEBAR", R(244, 3, 9, 9),
 		R(9, 0, 9, 9), R(9, 9, 9, 9)) {
 		closeOvl()

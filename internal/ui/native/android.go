@@ -282,10 +282,7 @@ func (ui *uiState) layoutAndroid(gtx layout.Context, e app.FrameEvent) {
 			clip.Rect(bgR).Op())
 	}
 
-	pw, ph := 275, 107
-	if ui.shadeMain.on {
-		ph = 18
-	}
+	pw, ph := 275, 107 // Android: player sempre aberto, tamanho único
 	ox := (lw - pw) / 2
 	if ox < 0 {
 		ox = 0
@@ -311,34 +308,31 @@ func (ui *uiState) layoutAndroid(gtx layout.Context, e app.FrameEvent) {
 	if avail <= 0 {
 		return
 	}
+	// Android: painéis expandem p/ todo o espaço livre abaixo do player;
+	// exceção = EQ, que mantém o tamanho fixo 275x116
 	hasPanel := ui.panelPL != nil || ui.panelKind != panelNone
 	if !hasPanel && !ui.confirmOpen {
 		return
 	}
 
-	// no Android todos os painéis usam a MESMA caixa lógica (largura toda
-	// x 240, colada logo abaixo do player) — tamanho e posição idênticos.
-	panelH := avail
-	if panelH > 240 {
-		panelH = 240
-	}
-
 	// clip impede o painel de invadir a área do player
 	cc := clip.Rect(image.Rect(0, top, lw, lh)).Push(gtx.Ops)
 	poff2 := op.Offset(image.Pt(0, top)).Push(gtx.Ops)
-	pc := mk(lw, panelH)
+	pc := mk(lw, avail)
 
 	switch {
 	case ui.panelPL != nil:
 		ui.panelPL.layoutPL(pc)
-	case ui.panelKind == panelEQ:
-		eoff := op.Offset(image.Pt((lw-275)/2, (panelH-116)/2)).Push(gtx.Ops)
-		ui.layoutEQ(mk(275, 116))
-		eoff.Pop()
 	case ui.panelKind == panelMenu:
-		moff := op.Offset(image.Pt((lw-275)/2, (panelH-232)/2)).Push(gtx.Ops)
+		// menu é fixa 275x232 — centraliza na área livre
+		moff := op.Offset(image.Pt((lw-275)/2, (avail-232)/2)).Push(gtx.Ops)
 		ui.layoutMenu(mk(275, 232))
 		moff.Pop()
+	case ui.panelKind == panelEQ:
+		// EQ mantém tamanho fixo 275x116, centralizada na área livre
+		eoff := op.Offset(image.Pt((lw-275)/2, (avail-116)/2)).Push(gtx.Ops)
+		ui.layoutEQ(mk(275, 116))
+		eoff.Pop()
 	}
 
 	// confirmação: overlay centralizado sobre o painel

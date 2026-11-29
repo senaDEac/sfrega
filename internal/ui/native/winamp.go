@@ -21,7 +21,7 @@ func (ui *uiState) layoutMain(gtx layout.Context) {
 	R := func(x, y, w, h int) image.Rectangle { return image.Rect(x, y, x+w, y+h) }
 
 	ui.shadeMain.arm(shadePx(ui.mainScale, 18))
-	if ui.shadeMain.on {
+	if ui.shadeMain.on && !androidUI() {
 		ui.shadeBar(gtx, R(0, 0, 275, 18))
 		return
 	}

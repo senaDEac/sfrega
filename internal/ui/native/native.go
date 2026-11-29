@@ -1174,6 +1174,17 @@ func Run(p *player.Player, musicDirs []string) error {
 	ui.shadeEQ.post = ui.postMain
 	ui.shadeBtns.post = ui.postMain
 	ui.shadeBtns.flipFn = ui.toggleOverlay
+	// Android: overlay ligado por padrão — abre junto com o app, em modo
+	// full (clone do player, mesmo tamanho). ovl.off marca desligamento
+	// manual e impede a reabertura no próximo boot.
+	if androidUI() {
+		if _, err := os.Stat(ovlFlagPath()); err != nil {
+			if _, err2 := os.Stat(ovlOffPath()); err2 != nil {
+				_ = os.WriteFile(ovlFlagPath(), []byte("1"), 0o644)
+				_ = os.WriteFile(ovlFullPath(), []byte("1"), 0o644)
+			}
+		}
+	}
 	_ = os.Remove(mainReadyPath()) // stale de run anterior não vale
 	ui.ovlVol.val = 1.0
 	ui.ovlVol.commit = func(v float32) {
@@ -1188,7 +1199,11 @@ func Run(p *player.Player, musicDirs []string) error {
 		ui.ovlPost(func() { _ = p.SeekFraction(float64(v)) })
 	}
 	ui.eqOn = true
+	// Android: escala única 1x — 2x/1x desligado
 	ui.mainScale = loadMainScale()
+	if androidUI() {
+		ui.mainScale = 1
+	}
 	ui.eqScale = loadScale("eqscale.txt")
 	ui.shadeEQ.onChange = func(on bool) { saveEQShade(on) }
 	// três janelas de playlist independentes (Playlist, Radio, Video)
@@ -1229,8 +1244,9 @@ func Run(p *player.Player, musicDirs []string) error {
 		app.Size(unit.Dp(275*ui.mainScale), unit.Dp(107*ui.mainScale)),
 	)
 
-	// restaura estado shade persistido
-	ui.shadeMain.on = loadShade()
+	// restaura estado shade persistido — no Android o player é sempre
+	// único e aberto (sem modo shade)
+	ui.shadeMain.on = loadShade() && !androidUI()
 	ui.shadeMain.onChange = func(on bool) { saveShade(on) }
 	shadePending := ui.shadeMain.on
 	ui.alwaysOnTop = loadOntop()
