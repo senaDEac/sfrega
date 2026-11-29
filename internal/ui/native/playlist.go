@@ -190,8 +190,16 @@ func (pl *plw) plShadeBar(gtx layout.Context, winW int, R func(int, int, int, in
 		if idx := pl.curIdx(); idx >= 0 {
 			if name, _ := pl.meta.TrackTitle(idx); name != "" {
 				green := color.NRGBA{R: 0x00, G: 0xE2, B: 0x00, A: 0xFF}
-				cs := clip.Rect(image.Rect(bx0+6, by, bx1-11, by+bh)).Push(gtx.Ops)
-				pl.ui.textAt(gtx, pl.ui.fontMenu, unit.Sp(9), name, green, image.Pt(bx0+7, by+2))
+				tx := bx0 + 7
+				// capa do mp3 à esquerda do nome quando há espaço
+				if bx1 > bx0+38 {
+					if img := pl.meta.TrackCover(idx); img != nil {
+						blit(gtx, img, image.Rect(bx0+7, by+1, bx0+19, by+13))
+					}
+					tx = bx0 + 21
+				}
+				cs := clip.Rect(image.Rect(tx-1, by, bx1-11, by+bh)).Push(gtx.Ops)
+				pl.ui.textAt(gtx, pl.ui.fontMenu, unit.Sp(9), name, green, image.Pt(tx, by+2))
 				cs.Pop()
 			}
 		}
