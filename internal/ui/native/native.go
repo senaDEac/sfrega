@@ -1679,6 +1679,41 @@ func (ui *uiState) sprGlyph(gtx layout.Context, name string, src, dst image.Rect
 	blit(gtx, out, dst)
 }
 
+var flipGlyphCache sync.Map // flipGlyphKey -> *image.RGBA
+
+type flipGlyphKey struct {
+	name string
+	src  image.Rectangle
+	c    color.NRGBA
+}
+
+// sprFlipGlyph desenha o glifo claro do recorte src do bitmap name
+// espelhado na horizontal e recolorido em c (fundo transparente).
+func (ui *uiState) sprFlipGlyph(gtx layout.Context, name string, src, dst image.Rectangle, c color.NRGBA) {
+	img := ui.skin.Load().Spr(name, src)
+	if img == nil {
+		return
+	}
+	key := flipGlyphKey{name, src, c}
+	var out *image.RGBA
+	if v, ok := flipGlyphCache.Load(key); ok {
+		out = v.(*image.RGBA)
+	} else {
+		b := img.Bounds()
+		out = image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+		for y := 0; y < b.Dy(); y++ {
+			for x := 0; x < b.Dx(); x++ {
+				p := img.RGBAAt(b.Min.X+x, b.Min.Y+y)
+				if p.R > 180 && p.G > 180 && p.B > 180 {
+					out.Set(b.Dx()-1-x, y, c)
+				}
+			}
+		}
+		flipGlyphCache.Store(key, out)
+	}
+	blit(gtx, out, dst)
+}
+
 // genGlyphSrc devolve o retângulo do glifo A-Z na faixa inferior do GEN.png.
 func genGlyphSrc(r rune) image.Rectangle {
 	if r >= 'a' && r <= 'z' {
