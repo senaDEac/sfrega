@@ -718,6 +718,30 @@ func (h *x11EventHandler) handleEvents() bool {
 				Time:      time.Duration(mevt.time) * time.Millisecond,
 				Modifiers: w.xkb.Modifiers(),
 			})
+		case C.EnterNotify, C.LeaveNotify:
+			// sfrega: sem isso o router nunca recebe Leave ao sair da
+			// janela (MotionNotify para) — hover ficava "grudado".
+			cevt := (*C.XCrossingEvent)(unsafe.Pointer(xev))
+			if cevt.mode != C.NotifyNormal {
+				continue
+			}
+			// EnterNotify vira Move: o router sintetiza pointer.Enter
+			// pelo hit-test (Kind=Enter não é aceito por pointerQueue).
+			kind := pointer.Move
+			if _type == C.LeaveNotify {
+				kind = pointer.Leave
+			}
+			w.ProcessEvent(pointer.Event{
+				Kind:    kind,
+				Source:  pointer.Mouse,
+				Buttons: w.pointerBtns,
+				Position: f32.Point{
+					X: float32(cevt.x),
+					Y: float32(cevt.y),
+				},
+				Time:      time.Duration(cevt.time) * time.Millisecond,
+				Modifiers: w.xkb.Modifiers(),
+			})
 		case C.Expose: // update
 			// redraw only on the last expose event
 			redraw = (*C.XExposeEvent)(unsafe.Pointer(xev)).count == 0
@@ -879,6 +903,7 @@ func newX11Window(gioWin *callbacks, options []Option) error {
 			C.KeyPressMask | C.KeyReleaseMask | // keyboard
 			C.ButtonPressMask | C.ButtonReleaseMask | // mouse clicks
 			C.PointerMotionMask | // mouse movement
+			C.EnterWindowMask | C.LeaveWindowMask | // hover enter/leave
 			C.StructureNotifyMask, // resize
 		background_pixmap: C.None,
 		override_redirect: C.False,

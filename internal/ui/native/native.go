@@ -171,27 +171,27 @@ type uiState struct {
 	// overlay (Android): widgets próprios — o loop do overlay corre
 	// concorrente ao da janela principal e não pode dividir uibtn/fader.
 	// Ações vão por ovlCmd e executam no loop principal (serialização).
-	ovlCmd  chan func()
+	ovlCmd chan func()
 	// ovlPCmd leva comandos de transporte (play/pause/prev/next/seek)
 	// direto ao player — métodos já são thread-safe (p.mu/atomics) e o
 	// canal não depende de frames da janela principal, que não chegam
 	// com o app em background.
 	ovlPCmd chan func()
 	mainCmd chan func() // idem p/ timers do loop principal (ex.: long-press shade)
-	ovlBtns [7]uibtn // prev, play, pause, stop, next, eject, close
+	ovlBtns [7]uibtn    // prev, play, pause, stop, next, eject, close
 	ovlVol  fader
 	// modo expandido do overlay (player completo): widgets próprios —
 	// o clone visual do layoutMain não pode dividir uibtn/fader da
 	// janela principal (dois loops de eventos = race).
-	ovlFullBtns [10]uibtn // opt,min,size,close,genex,genex2,eq,pl,shuf,rep
-	ovlBal       fader
-	ovlPos       fader
+	ovlFullBtns     [10]uibtn // opt,min,size,close,genex,genex2,eq,pl,shuf,rep
+	ovlBal          fader
+	ovlPos          fader
 	ovlMarqueeTitle string
-	ovlMarqueeW    int
-	ovlMarqueeX    int
-	ovlSpecPeaks   [spectrum.Bands]float32
-	ovlSpecCap     [spectrum.Bands]float32
-	ovlLupa        lupa
+	ovlMarqueeW     int
+	ovlMarqueeX     int
+	ovlSpecPeaks    [spectrum.Bands]float32
+	ovlSpecCap      [spectrum.Bands]float32
+	ovlLupa         lupa
 
 	// widgets EQ
 	eqSliders                       [10]fader
@@ -217,22 +217,32 @@ type uiState struct {
 	menuBtns     [16]uibtn
 	menuFile     bool
 	menuCfg      bool
-	menuLang     bool
-	menuSkins    bool
-	menuCnt      bool
-	menuSpec     bool
-	menuAbout    bool
-	alwaysOnTop  bool
-	menuScale    int
-	menuScroll   int
-	menuBarDown  bool
-	menuBarGrab  float32
-	menuWheelTag event.Tag
-	menuBarTag   event.Tag
-	updPhase     int // 0=idle, 1=update lists ativo, 3=fade-out
-	updT0        time.Time
-	confirmBtns  [2]uibtn
-	ontopDone    map[string]bool
+
+	// lupa da barra compacta (desktop): passar o mouse sobre os botões
+	// EQ/PL abre a fileira ampliada RD/VD/EQ/PL; shadeHov rastreia a
+	// posição do ponteiro na barra para decidir a visibilidade.
+	shadeHov      event.Tag
+	shadePtr      f32.Point
+	shadePtrOk    bool
+	shadeLupaOn   bool
+	shadeLupaHold bool // ponteiro esteve sobre a fileira/zona neste gesto
+	shadeLupaBtns [4]uibtn
+	menuLang      bool
+	menuSkins     bool
+	menuCnt       bool
+	menuSpec      bool
+	menuAbout     bool
+	alwaysOnTop   bool
+	menuScale     int
+	menuScroll    int
+	menuBarDown   bool
+	menuBarGrab   float32
+	menuWheelTag  event.Tag
+	menuBarTag    event.Tag
+	updPhase      int // 0=idle, 1=update lists ativo, 3=fade-out
+	updT0         time.Time
+	confirmBtns   [2]uibtn
+	ontopDone     map[string]bool
 
 	shuffle, repeat bool
 	marqueeX        int
@@ -953,11 +963,11 @@ type shadeClk struct {
 	on         bool
 	px         int // altura da barra de shade em pixels
 	onChange   func(on bool)
-	pressY     float32     // Y do último Press (drag→shade no Android)
-	pressPos   f32.Point   // posição do último Press (cancelar long-press)
+	pressY     float32   // Y do último Press (drag→shade no Android)
+	pressPos   f32.Point // posição do último Press (cancelar long-press)
 	shadeFired bool
-	pressed    bool // pointer pressionado na área (highlight verde no Android)
-	post       func(func())     // executa no loop de eventos (timer do long-press)
+	pressed    bool         // pointer pressionado na área (highlight verde no Android)
+	post       func(func()) // executa no loop de eventos (timer do long-press)
 	holdTimer  *time.Timer
 	holdGen    atomic.Uint64 // geração do press atual (invalida timers antigos)
 	holdFired  bool          // long-press disparou neste press (zona close suprime o clique)

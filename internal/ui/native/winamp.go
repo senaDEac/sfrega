@@ -5,6 +5,8 @@ import (
 	"image"
 	"image/color"
 
+	"gioui.org/io/event"
+	"gioui.org/io/pointer"
 	"gioui.org/io/system"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -88,13 +90,17 @@ func (ui *uiState) shadeBar(gtx layout.Context, r image.Rectangle) {
 	dragArea(gtx, R(0, 0, 275, 18))
 	dragAreaX11(gtx, R(0, 0, 275, 18), &ui.shadeMain, &ui.shadeMain)
 
+	// lupa: poll no início p/ o estado valer já neste frame (a barra é
+	// estática — sem o poll antecipado o Leave só valeria no próximo)
+	ui.shadeHoverPoll(gtx)
+
 	// botão do menu — depois do drag p/ receber os cliques
 	if ui.spriteBtn(gtx, &ui.btnWave, "TITLEBAR", R(2, 2, 14, 14),
 		R(27, 0, 16, 16), R(27, 0, 16, 16)) {
 		ui.toggleMenu()
 	}
 
-	// ---- transporte: prev, play, pause, stop, next, eject (CBUTTONS 12px) ----
+	// ---- transporte: prev, play, pause, stop (fora da área da lupa) ----
 	type tb struct {
 		b   *uibtn
 		x   int
@@ -107,7 +113,6 @@ func (ui *uiState) shadeBar(gtx layout.Context, r image.Rectangle) {
 		{&ui.btnPlay, 77, 23, 23, func() { ui.p.Play() }},
 		{&ui.btnPause, 90, 46, 23, func() { ui.p.Pause() }},
 		{&ui.btnStop, 103, 69, 23, func() { ui.p.Pause(); _ = ui.p.SeekFraction(0) }},
-		{&ui.btnNext, 116, 92, 22, func() { ui.p.Next(); ui.p.Play() }},
 	}
 	for _, b := range btns {
 		if ui.spriteBtn(gtx, b.b, "CBUTTONS", R(b.x, 3, 12, 12),
@@ -115,50 +120,63 @@ func (ui *uiState) shadeBar(gtx layout.Context, r image.Rectangle) {
 			b.fn()
 		}
 	}
-	if ui.spriteBtn(gtx, &ui.btnEject, "CBUTTONS", R(135, 3, 12, 12),
-		R(114, 0, 22, 16), R(114, 16, 22, 16)) {
-		ui.eject()
-	}
 
-	// ---- VU spectrum: do fim do eject (+2px) até o volume, altura quase total ----
-	if !ui.ovlFrozen() {
-		ui.spectrumDraw(gtx, R(149, 1, 36, 16))
-	}
-
-	// ---- volume (mini slider) ----
-	volR := R(187, 6, 28, 6)
-	fillRect(gtx.Ops, volR, color.NRGBA{R: 0x18, G: 0x1C, B: 0x28, A: 0xFF})
-	vw := int(ui.volDrag.val * 28)
-	if vw > 0 {
-		fillRect(gtx.Ops, image.Rect(volR.Min.X, volR.Min.Y, volR.Min.X+vw, volR.Max.Y),
-			color.NRGBA{R: 0x5E, G: 0xC8, B: 0x50, A: 0xFF})
-	}
-	ui.scrub(gtx, &ui.volDrag, R(187, 4, 28, 10))
-
-	// ---- EQ / PL ----
-	ui.eqplBtn(gtx, &ui.btnEQ, "SHUFREP", R(217, 4, 12, 10), ui.eqOpen,
-		R(0, 62, 23, 11), R(46, 61, 23, 11), R(0, 73, 23, 11), R(46, 72, 23, 11),
-		func() { ui.toggleEQ() })
-	ui.eqplBtn(gtx, &ui.btnPL, "SHUFREP", R(231, 4, 12, 10), ui.plMain.plOpen,
-		R(23, 62, 23, 11), R(69, 61, 23, 11), R(23, 73, 23, 11), R(69, 72, 23, 11),
-		func() { ui.plMain.toggle() })
-
-	// ---- 2x/1x (mesmo sprite do botão size da titlebar) — desligado no Android ----
-	if ui.spriteBtn(gtx, &ui.btnSize, "TITLEBAR", R(247, 3, 12, 12),
-		R(0, 18, 9, 9), R(9, 18, 9, 9)) && !androidUI() {
-		h := unit.Dp(107)
-		if ui.shadeMain.on {
-			h = unit.Dp(18)
+	if ui.shadeLupaOn {
+		// a lupa cobre next/eject/spectrum/volume/EQ-PL/size/close —
+		// desenhá-los por baixo faria os cliques dispararem em dobro.
+		ui.shadeLupa(gtx)
+	} else {
+		// ---- next + eject ----
+		if ui.spriteBtn(gtx, &ui.btnNext, "CBUTTONS", R(116, 3, 12, 12),
+			R(92, 0, 22, 18), R(92, 18, 22, 18)) {
+			ui.p.Next()
+			ui.p.Play()
 		}
-		toggleWindowScale(&ui.mainScale, ui.winMain, unit.Dp(275), h)
-		saveMainScale(ui.mainScale)
-		wmShadeFull("sfrega", shadePx(ui.mainScale, 107))
-	}
+		if ui.spriteBtn(gtx, &ui.btnEject, "CBUTTONS", R(135, 3, 12, 12),
+			R(114, 0, 22, 16), R(114, 16, 22, 16)) {
+			ui.eject()
+		}
 
-	// ---- fechar ----
-	if ui.spriteBtn(gtx, &ui.btnClose, "TITLEBAR", R(261, 3, 12, 12),
-		R(18, 0, 9, 9), R(18, 9, 9, 9)) {
-		ui.winMain.Perform(system.ActionClose)
+		// ---- VU spectrum: do fim do eject (+2px) até o volume ----
+		if !ui.ovlFrozen() {
+			ui.spectrumDraw(gtx, R(149, 1, 36, 16))
+		}
+
+		// ---- volume (mini slider) ----
+		volR := R(187, 6, 28, 6)
+		fillRect(gtx.Ops, volR, color.NRGBA{R: 0x18, G: 0x1C, B: 0x28, A: 0xFF})
+		vw := int(ui.volDrag.val * 28)
+		if vw > 0 {
+			fillRect(gtx.Ops, image.Rect(volR.Min.X, volR.Min.Y, volR.Min.X+vw, volR.Max.Y),
+				color.NRGBA{R: 0x5E, G: 0xC8, B: 0x50, A: 0xFF})
+		}
+		ui.scrub(gtx, &ui.volDrag, R(187, 4, 28, 10))
+
+		// ---- EQ / PL ----
+		ui.eqplBtn(gtx, &ui.btnEQ, "SHUFREP", R(217, 4, 12, 10), ui.eqOpen,
+			R(0, 62, 23, 11), R(46, 61, 23, 11), R(0, 73, 23, 11), R(46, 72, 23, 11),
+			func() { ui.toggleEQ() })
+		ui.eqplBtn(gtx, &ui.btnPL, "SHUFREP", R(231, 4, 12, 10), ui.plMain.plOpen,
+			R(23, 62, 23, 11), R(69, 61, 23, 11), R(23, 73, 23, 11), R(69, 72, 23, 11),
+			func() { ui.plMain.toggle() })
+
+		// ---- 2x/1x — desligado no Android ----
+		if ui.spriteBtn(gtx, &ui.btnSize, "TITLEBAR", R(247, 3, 12, 12),
+			R(0, 18, 9, 9), R(9, 18, 9, 9)) && !androidUI() {
+			h := unit.Dp(107)
+			if ui.shadeMain.on {
+				h = unit.Dp(18)
+			}
+			toggleWindowScale(&ui.mainScale, ui.winMain, unit.Dp(275), h)
+			saveMainScale(ui.mainScale)
+			wmShadeFull("sfrega", shadePx(ui.mainScale, 107))
+		}
+
+		// ---- fechar ----
+		if ui.spriteBtn(gtx, &ui.btnClose, "TITLEBAR", R(261, 3, 12, 12),
+			R(18, 0, 9, 9), R(18, 9, 9, 9)) {
+			ui.winMain.Perform(system.ActionClose)
+		}
 	}
 	if androidUI() {
 		shadeBtnZone(gtx, R(245, 0, 30, 18), &ui.shadeBtns, &ui.tagShadeClose,
@@ -166,6 +184,136 @@ func (ui *uiState) shadeBar(gtx layout.Context, r image.Rectangle) {
 		)
 	}
 
+	// lupa: área do tracker por último na hit-tree + PassOp — recebe a
+	// posição do mouse sem ocluir nem ser ocluído pelos botões.
+	ui.shadeHoverArea(gtx)
+}
+
+// Geometria da lupa da barra compacta (coordenadas lógicas 275x18).
+var (
+	// shadeLupaPop: fundo+borda da fileira; shadeLupaRow: área dos 4
+	// botões (qualquer perda de over aqui fecha a lupa); shadeLupaZone:
+	// gatilho — os botões pequenos EQ/PL em x217-243.
+	shadeLupaPop  = image.Rect(113, 0, 275, 18)
+	shadeLupaRow  = image.Rect(114, 0, 274, 18)
+	shadeLupaZone = image.Rect(214, 0, 247, 18)
+	shadeLupaCell = [4]image.Rectangle{
+		image.Rect(114, 0, 154, 18),
+		image.Rect(154, 0, 194, 18),
+		image.Rect(194, 0, 234, 18),
+		image.Rect(234, 0, 274, 18),
+	}
+)
+
+// shadeHoverPoll drena os eventos do tracker de mouse e decide se a
+// lupa está visível: abre ao entrar na zona EQ/PL e permanece enquanto
+// o ponteiro estiver sobre a fileira de botões.
+func (ui *uiState) shadeHoverPoll(gtx layout.Context) {
+	for {
+		ev, ok := gtx.Event(pointer.Filter{
+			Target: &ui.shadeHov,
+			Kinds:  pointer.Move | pointer.Enter | pointer.Leave | pointer.Press | pointer.Release | pointer.Drag | pointer.Cancel,
+		})
+		if !ok {
+			break
+		}
+		e, ok := ev.(pointer.Event)
+		if !ok {
+			continue
+		}
+		if e.Kind == pointer.Leave {
+			ui.shadePtrOk = false
+		} else {
+			ui.shadePtrOk = true
+			ui.shadePtr = e.Position
+		}
+	}
+	in := func(r image.Rectangle) bool {
+		return ui.shadePtrOk &&
+			ui.shadePtr.X >= float32(r.Min.X) && ui.shadePtr.X < float32(r.Max.X) &&
+			ui.shadePtr.Y >= float32(r.Min.Y) && ui.shadePtr.Y < float32(r.Max.Y)
+	}
+	row := in(shadeLupaRow)
+	zone := in(shadeLupaZone)
+	// hold só é segurado pela fileira quando a lupa está aberta —
+	// fechada, a região da fileira é barra normal e não pode travar
+	// a reabertura ao entrar na zona.
+	inside := zone || (ui.shadeLupaOn && row)
+	if !inside {
+		ui.shadeLupaHold = false
+	}
+	// abre só com foco novo na zona (hold armado); permanece enquanto o
+	// ponteiro estiver sobre a fileira de botões — qualquer perda fecha.
+	ui.shadeLupaOn = (zone && !ui.shadeLupaHold) || (ui.shadeLupaOn && row)
+	ui.shadeLupaHold = inside
+}
+
+// shadeHoverArea registra a área do tracker. Separada do poll porque a
+// posição na hit-tree importa: por último + PassOp ela recebe eventos
+// sem ocluir nem ser ocluída pelos botões da lupa.
+func (ui *uiState) shadeHoverArea(gtx layout.Context) {
+	pass := pointer.PassOp{}.Push(gtx.Ops)
+	cs := clip.Rect(image.Rect(0, 0, 275, 18)).Push(gtx.Ops)
+	event.Op(gtx.Ops, &ui.shadeHov)
+	cs.Pop()
+	pass.Pop()
+}
+
+// shadeLupa desenha a fileira ampliada RD/VD/EQ/PL sobre a barra compacta.
+func (ui *uiState) shadeLupa(gtx layout.Context) {
+	fillRect(gtx.Ops, shadeLupaPop, color.NRGBA{R: 0x10, G: 0x12, B: 0x1E, A: 0xFF})
+	dark := color.NRGBA{R: 0x14, G: 0x14, B: 0x1C, A: 0xFF}
+
+	genex := func(i int, letter string, fn func()) {
+		cell := shadeLupaCell[i]
+		face := func(gtx layout.Context, down bool) {
+			src := image.Rect(0, 0, 48, 16)
+			if down {
+				src = image.Rect(0, 16, 48, 15)
+			}
+			ui.sprFit(gtx, "GENEX", src, image.Rectangle{Max: cell.Size()})
+		}
+		if ui.button(gtx, &ui.shadeLupaBtns[i], cell, face) {
+			fn()
+			ui.shadeLupaOn = false // fecha ao clicar — reabre só c/ novo foco
+		}
+		ui.genText(gtx, letter, cell, dark)
+	}
+	genex(0, "RD", func() { ui.plRadio.toggle() })
+	genex(1, "VD", func() { ui.plVideo.toggle() })
+
+	eqpl := func(i int, name string, open bool, n, p, s, sp image.Rectangle, fn func()) {
+		cell := shadeLupaCell[i]
+		face := func(gtx layout.Context, down bool) {
+			src := n
+			if open {
+				src = s
+			}
+			if down {
+				if open {
+					src = sp
+				} else {
+					src = p
+				}
+			}
+			ui.sprFit(gtx, name, src, image.Rectangle{Max: cell.Size()})
+		}
+		if ui.button(gtx, &ui.shadeLupaBtns[i], cell, face) {
+			fn()
+			ui.shadeLupaOn = false
+		}
+	}
+	eqpl(2, "SHUFREP", ui.eqOpen,
+		image.Rect(0, 62, 23, 11), image.Rect(46, 61, 23, 11),
+		image.Rect(0, 73, 23, 11), image.Rect(46, 72, 23, 11),
+		func() { ui.toggleEQ() })
+	eqpl(3, "SHUFREP", ui.plMain.plOpen,
+		image.Rect(23, 62, 23, 11), image.Rect(69, 61, 23, 11),
+		image.Rect(23, 73, 23, 11), image.Rect(69, 72, 23, 11),
+		func() { ui.plMain.toggle() })
+
+	// borda verde da lupa (mesmo tom do overlay Android)
+	rectBorder(gtx, shadeLupaPop, color.NRGBA{R: 0x30, G: 0xD0, B: 0x40, A: 0xFF})
 }
 
 // lcdContent desenha dígitos do tempo, título rolante e indicador play.
