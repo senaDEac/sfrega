@@ -258,6 +258,11 @@ func androidWallpaperCover(w *image.RGBA, dw, dh int) *image.RGBA {
 // Coordenadas internas são "lógicas" (px/s) — a affine escala tudo.
 func (ui *uiState) layoutAndroid(gtx layout.Context, e app.FrameEvent) {
 	W, H := e.Size.X, e.Size.Y
+	// desconta a barra de navegação: e.Size cobre a janela inteira,
+	// mas o conteúdo não pode ultrapassar o limite visível da tela
+	if b := e.Insets.Bottom; b > 0 {
+		H -= int(float32(b) * e.Metric.PxPerDp)
+	}
 
 	// o player ocupa toda a extensão horizontal: escala = largura/275
 	// (fracionária — sprites escalam junto, sem sobra nas laterais)
@@ -325,10 +330,8 @@ func (ui *uiState) layoutAndroid(gtx layout.Context, e app.FrameEvent) {
 	case ui.panelPL != nil:
 		ui.panelPL.layoutPL(pc)
 	case ui.panelKind == panelMenu:
-		// menu é fixa 275x232 — centraliza na área livre
-		moff := op.Offset(image.Pt((lw-275)/2, (avail-232)/2)).Push(gtx.Ops)
-		ui.layoutMenu(mk(275, 232))
-		moff.Pop()
+		// menu ocupa todo o espaço livre abaixo do player
+		ui.layoutMenu(pc)
 	case ui.panelKind == panelEQ:
 		// EQ mantém tamanho fixo 275x116, centralizada na área livre
 		eoff := op.Offset(image.Pt((lw-275)/2, (avail-116)/2)).Push(gtx.Ops)

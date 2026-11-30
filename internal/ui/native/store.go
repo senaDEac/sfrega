@@ -202,50 +202,6 @@ func (ui *uiState) storeRows() []mrow {
 	return rows
 }
 
-// fetchSkinImgs baixa a lista de skins do servidor e guarda as
-// entradas de imagem (thumbnails -thumb.png) para o submenu Skins.
-func (ui *uiState) fetchSkinImgs() {
-	ui.mu.Lock()
-	if ui.skinImgs != nil {
-		ui.mu.Unlock()
-		return
-	}
-	ui.skinImgs = []storeEntry{}
-	ui.mu.Unlock()
-	u := storeURL() + "/skins/"
-	go func() {
-		cli := &http.Client{Timeout: 15 * time.Second}
-		resp, err := cli.Get(u)
-		if err != nil {
-			return
-		}
-		defer resp.Body.Close()
-		body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
-		if err != nil {
-			return
-		}
-		var out []storeEntry
-		for _, en := range parseStoreIndex(string(body), u) {
-			if isStoreImage(en.name) && len(out) < 120 {
-				out = append(out, en)
-			}
-		}
-		ui.mu.Lock()
-		ui.skinImgs = out
-		ui.mu.Unlock()
-		if w := ui.winMenu; w != nil {
-			w.Invalidate()
-		}
-	}()
-}
-
-// skinThumbs devolve as thumbs de skin já buscadas.
-func (ui *uiState) skinThumbs() []storeEntry {
-	ui.mu.Lock()
-	defer ui.mu.Unlock()
-	return ui.skinImgs
-}
-
 // skinDownloadDir é o diretório de skins em runtime (gravável).
 func skinDownloadDir() string {
 	if x := os.Getenv("XDG_DATA_HOME"); x != "" {

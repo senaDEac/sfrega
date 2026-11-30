@@ -233,13 +233,10 @@ func (ui *uiState) layoutMenu(gtx layout.Context) {
 	rows := ui.menuRows()
 	ui.mu.Lock()
 	isStore := ui.menuStore
-	showSkins := ui.menuSkins
 	ui.mu.Unlock()
 	var thumbs []storeEntry
 	if isStore {
 		thumbs = ui.storeImages()
-	} else if showSkins {
-		thumbs = ui.skinThumbs()
 	}
 	rowsH := 0
 	for _, r := range rows {
@@ -275,23 +272,25 @@ func (ui *uiState) layoutMenu(gtx layout.Context) {
 	// linhas repassam a roda do mouse para o scroll do menu
 	for i := range ui.menuBtns {
 		ui.menuBtns[i].scrollFn = func(dy float32) {
-			ui.menuScroll -= int(dy)
-			if ui.menuScroll < 0 {
-				ui.menuScroll = 0
-			}
-			if ui.menuScroll > maxScroll {
-				ui.menuScroll = maxScroll
+			ui.menuScrollDelta(-int(dy), maxScroll)
+		}
+		if androidUI() {
+			ui.menuBtns[i].dragFn = func(_, dy float32) {
+				ui.menuScrollDelta(-int(dy), maxScroll)
 			}
 		}
 	}
 
 	ui.menuWheel(gtx, R(2, contentTop, winW-4, availH), maxScroll)
+	if androidUI() {
+		ui.menuDragScroll(gtx, R(2, contentTop, winW-4, availH), maxScroll)
+	}
 
 	cs := clip.Rect(R(2, contentTop, winW-4, availH)).Push(gtx.Ops)
 	y := contentTop - ui.menuScroll
 	bi := 0
 	if gridH > 0 {
-		ui.storeThumbGrid(gtx, R(4, y, rowRight-8, gridH-2), thumbs, showSkins, R)
+		ui.storeThumbGrid(gtx, R(4, y, rowRight-8, gridH-2), thumbs, maxScroll, R)
 		y += gridH
 	}
 	for _, row := range rows {
@@ -417,12 +416,7 @@ func (ui *uiState) menuRows() []mrow {
 			}
 		}
 		rows = append(rows, mrow{label: language.T("menu.skins"), indent: 1, kind: 2,
-			act: func() {
-				ui.menuSkins = !ui.menuSkins
-				if ui.menuSkins {
-					ui.fetchSkinImgs()
-				}
-			}})
+			act: func() { ui.menuSkins = !ui.menuSkins }})
 		if ui.menuSkins {
 			curSkin := loadSkinSel()
 			if curSkin == "" {
@@ -577,6 +571,56 @@ func (ui *uiState) updAlpha() float32 {
 	return a
 }
 
+// menuScrollDelta aplica um delta de scroll com clamp em [0, maxScroll].
+func (ui *uiState) menuScrollDelta(d, maxScroll int) {
+	ui.menuScroll += d
+	if ui.menuScroll < 0 {
+		ui.menuScroll = 0
+	}
+	if ui.menuScroll > maxScroll {
+		ui.menuScroll = maxScroll
+	}
+}
+
+// menuDragScroll permite arrastar o conteúdo do menu com o dedo
+// (Android): registrado antes das linhas, que têm precedência nos
+// próprios retângulos; áreas vazias caem nesta zona.
+func (ui *uiState) menuDragScroll(gtx layout.Context, r image.Rectangle, maxScroll int) {
+	if r.Empty() {
+		return
+	}
+	cs := clip.Rect(r).Push(gtx.Ops)
+	event.Op(gtx.Ops, &ui.menuDragTag)
+	cs.Pop()
+	for {
+		ev, ok := gtx.Event(pointer.Filter{
+			Target: &ui.menuDragTag,
+			Kinds:  pointer.Press | pointer.Drag | pointer.Release | pointer.Cancel,
+		})
+		if !ok {
+			break
+		}
+		e, ok := ev.(pointer.Event)
+		if !ok {
+			continue
+		}
+		switch e.Kind {
+		case pointer.Press:
+			ui.menuDragY = e.Position.Y
+			ui.menuDragDown = true
+		case pointer.Drag:
+			if !ui.menuDragDown {
+				continue
+			}
+			dy := e.Position.Y - ui.menuDragY
+			ui.menuDragY = e.Position.Y
+			ui.menuScrollDelta(-int(dy), maxScroll)
+		case pointer.Release, pointer.Cancel:
+			ui.menuDragDown = false
+		}
+	}
+}
+
 // menuWheel rola a lista com a roda do mouse.
 func (ui *uiState) menuWheel(gtx layout.Context, r image.Rectangle, maxScroll int) {
 	cs := clip.Rect(r).Push(gtx.Ops)
@@ -620,9 +664,9 @@ func storeGridH(n, w int) int {
 }
 
 // storeThumbGrid desenha as imagens do diretório da loja em grade.
-// dl=true adiciona o botão de download (skins) em cada célula.
+// maxScroll é usado no drag das células (Android).
 func (ui *uiState) storeThumbGrid(gtx layout.Context, area image.Rectangle,
-	thumbs []storeEntry, dl bool, R func(int, int, int, int) image.Rectangle) {
+	thumbs []storeEntry, maxScroll int, R func(int, int, int, int) image.Rectangle) {
 	if area.Empty() || len(thumbs) == 0 {
 		return
 	}
@@ -647,14 +691,23 @@ func (ui *uiState) storeThumbGrid(gtx layout.Context, area image.Rectangle,
 		fillRect(gtx.Ops, image.Rect(cell.Min.X, cell.Min.Y, cell.Min.X+1, cell.Max.Y), colMenuFrame)
 		fillRect(gtx.Ops, image.Rect(cell.Max.X-1, cell.Min.Y, cell.Max.X, cell.Max.Y), colMenuFrame)
 		imgArea := image.Rect(cx+2, cy+2, cx+190, cy+150)
-		fillRect(gtx.Ops, imgArea, color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF})
 		if img := ui.storeThumb(en.url); img != nil {
-			blitFit(gtx, img, imgArea)
+			// quadro branco ajustado à imagem + 1px de borda
+			dst := fitRect(img, imgArea)
+			wb := dst.Inset(-1)
+			fillRect(gtx.Ops, wb, color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF})
+			blit(gtx, img, dst)
+		} else {
+			fillRect(gtx.Ops, imgArea, color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF})
 		}
-		// botão DL em thumbs de skin (-thumb.png), no submenu Skins
-		// e também no diretório skins/ da Loja
-		if dl || strings.HasSuffix(en.name, "-thumb.png") {
+		// botão DL só em thumbs de skin (-thumb.png) dentro da Loja
+		if strings.HasSuffix(en.name, "-thumb.png") {
 			b := &ui.gridBtns[i]
+			if androidUI() {
+				b.dragFn = func(_, dy float32) {
+					ui.menuScrollDelta(-int(dy), maxScroll)
+				}
+			}
 			br := R(cx+72, cy+154, 48, 16)
 			st, _ := storeDlState.Load(en.url)
 			lbl := "DL"
@@ -681,12 +734,10 @@ func (ui *uiState) storeThumbGrid(gtx layout.Context, area image.Rectangle,
 	}
 }
 
-// blitFit desenha src em box preservando a proporção (letterbox).
-func blitFit(gtx layout.Context, src image.Image, box image.Rectangle) {
+// fitRect calcula o retângulo de destino preservando a proporção
+// (letterbox) dentro de box.
+func fitRect(src image.Image, box image.Rectangle) image.Rectangle {
 	sb := src.Bounds()
-	if sb.Empty() || box.Empty() {
-		return
-	}
 	sx, sy := float32(sb.Dx()), float32(sb.Dy())
 	bx, by := float32(box.Dx()), float32(box.Dy())
 	scale := bx / sx
@@ -694,9 +745,17 @@ func blitFit(gtx layout.Context, src image.Image, box image.Rectangle) {
 		scale = by / sy
 	}
 	dw, dh := int(sx*scale+0.5), int(sy*scale+0.5)
-	dst := image.Rect(box.Min.X+(box.Dx()-dw)/2, box.Min.Y+(box.Dy()-dh)/2,
+	return image.Rect(box.Min.X+(box.Dx()-dw)/2, box.Min.Y+(box.Dy()-dh)/2,
 		box.Min.X+(box.Dx()+dw)/2, box.Min.Y+(box.Dy()+dh)/2)
-	blit(gtx, src, dst)
+}
+
+// blitFit desenha src em box preservando a proporção (letterbox).
+func blitFit(gtx layout.Context, src image.Image, box image.Rectangle) {
+	sb := src.Bounds()
+	if sb.Empty() || box.Empty() {
+		return
+	}
+	blit(gtx, src, fitRect(src, box))
 }
 
 // menuScrollTo converte posição do thumb na barra para o offset de scroll.

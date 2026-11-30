@@ -221,7 +221,6 @@ type uiState struct {
 	storeList    []storeEntry
 	storeErr     string
 	storeLoading bool
-	skinImgs     []storeEntry
 	gridBtns     []uibtn
 	menuFile     bool
 	menuCfg      bool
@@ -248,6 +247,9 @@ type uiState struct {
 	menuWheelTag  event.Tag
 	menuBarTag    event.Tag
 	menuResTag    event.Tag
+	menuDragTag   event.Tag
+	menuDragY     float32
+	menuDragDown  bool
 	updPhase      int // 0=idle, 1=update lists ativo, 3=fade-out
 	updT0         time.Time
 	confirmBtns   [2]uibtn
