@@ -44,3 +44,6 @@ pl.artist.tracks=%d tracks
 pl.list.placeholder=Man at Work
 menu.updating=UPDATING
 pl.btn.radios=RADIOS
+store.back=<- Menu
+store.loading=Loading...
+store.reload=Reload

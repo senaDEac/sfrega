@@ -215,7 +215,14 @@ type uiState struct {
 	btnMenuMin   uibtn
 	btnMenuSize  uibtn
 	btnMenuClose uibtn
-	menuBtns     [16]uibtn
+	menuBtns     [48]uibtn
+	menuStore    bool
+	storeCur     string
+	storeList    []storeEntry
+	storeErr     string
+	storeLoading bool
+	skinImgs     []storeEntry
+	gridBtns     []uibtn
 	menuFile     bool
 	menuCfg      bool
 

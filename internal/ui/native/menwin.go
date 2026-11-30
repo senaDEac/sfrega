@@ -68,6 +68,7 @@ func (ui *uiState) toggleMenu() {
 			ui.menuOpen = false
 			ui.menuAbout, ui.menuFile, ui.menuCfg, ui.menuLang = false, false, false, false
 			ui.menuSkins, ui.menuCnt, ui.menuSpec = false, false, false
+			ui.menuStore = false
 			ui.menuScroll = 0
 		} else {
 			ui.closeAllPanels()
@@ -155,6 +156,7 @@ func (ui *uiState) menuLoop() {
 			ui.menuSkins = false
 			ui.menuCnt = false
 			ui.menuSpec = false
+			ui.menuStore = false
 			ui.menuScroll = 0
 			return
 		case app.FrameEvent:
@@ -229,13 +231,35 @@ func (ui *uiState) layoutMenu(gtx layout.Context) {
 	}
 
 	rows := ui.menuRows()
-	totalH := 0
+	ui.mu.Lock()
+	isStore := ui.menuStore
+	showSkins := ui.menuSkins
+	ui.mu.Unlock()
+	var thumbs []storeEntry
+	if isStore {
+		thumbs = ui.storeImages()
+	} else if showSkins {
+		thumbs = ui.skinThumbs()
+	}
+	rowsH := 0
 	for _, r := range rows {
 		if r.sep {
-			totalH += menuSepH
+			rowsH += menuSepH
 		} else {
-			totalH += menuRowH
+			rowsH += menuRowH
 		}
+	}
+	// fileiras de texto à direita menos a margem do grid (cell 52px)
+	rowRight := winW - 4
+	gridH := storeGridH(len(thumbs), rowRight-12)
+	totalH := gridH + rowsH
+	needBar := totalH > availH
+	if needBar {
+		// com scrollbar o rowRight encolhe -> recalcula a grade
+		rowRight = winW - 17
+		gridH = storeGridH(len(thumbs), rowRight-12)
+		totalH = gridH + rowsH
+		needBar = totalH > availH
 	}
 	maxScroll := totalH - availH
 	if maxScroll < 0 {
@@ -247,7 +271,6 @@ func (ui *uiState) layoutMenu(gtx layout.Context) {
 	if ui.menuScroll < 0 {
 		ui.menuScroll = 0
 	}
-	needBar := totalH > availH
 
 	// linhas repassam a roda do mouse para o scroll do menu
 	for i := range ui.menuBtns {
@@ -267,9 +290,9 @@ func (ui *uiState) layoutMenu(gtx layout.Context) {
 	cs := clip.Rect(R(2, contentTop, winW-4, availH)).Push(gtx.Ops)
 	y := contentTop - ui.menuScroll
 	bi := 0
-	rowRight := winW - 4
-	if needBar {
-		rowRight = winW - 17
+	if gridH > 0 {
+		ui.storeThumbGrid(gtx, R(4, y, rowRight-8, gridH-2), thumbs, showSkins, R)
+		y += gridH
 	}
 	for _, row := range rows {
 		h := menuRowH
@@ -334,6 +357,9 @@ func (ui *uiState) menuResizeGrip(gtx layout.Context, winW, winH int,
 
 // menuRows monta a lista visível de linhas conforme os submenus abertos.
 func (ui *uiState) menuRows() []mrow {
+	if ui.menuStore {
+		return ui.storeRows()
+	}
 	var rows []mrow
 
 	rows = append(rows, mrow{label: language.T("menu.file"), kind: 2,
@@ -391,7 +417,12 @@ func (ui *uiState) menuRows() []mrow {
 			}
 		}
 		rows = append(rows, mrow{label: language.T("menu.skins"), indent: 1, kind: 2,
-			act: func() { ui.menuSkins = !ui.menuSkins }})
+			act: func() {
+				ui.menuSkins = !ui.menuSkins
+				if ui.menuSkins {
+					ui.fetchSkinImgs()
+				}
+			}})
 		if ui.menuSkins {
 			curSkin := loadSkinSel()
 			if curSkin == "" {
@@ -436,7 +467,7 @@ func (ui *uiState) menuRows() []mrow {
 		}
 	}
 	rows = append(rows, mrow{label: language.T("menu.store"),
-		act: func() { openURL(storeURL()) }})
+		act: func() { ui.openStore(storeURL()) }})
 	rows = append(rows, mrow{label: language.T("menu.about"),
 		act: func() { ui.menuAbout = true }})
 	rows = append(rows, mrow{label: language.T("about.close"),
@@ -573,6 +604,99 @@ func (ui *uiState) menuWheel(gtx layout.Context, r image.Rectangle, maxScroll in
 			ui.menuScroll = maxScroll
 		}
 	}
+}
+
+// storeGridH calcula a altura do grid de thumbnails (células de 80px).
+func storeGridH(n, w int) int {
+	if n <= 0 {
+		return 0
+	}
+	cols := w / 200
+	if cols < 1 {
+		cols = 1
+	}
+	rows := (n + cols - 1) / cols
+	return rows*178 + 4
+}
+
+// storeThumbGrid desenha as imagens do diretório da loja em grade.
+// dl=true adiciona o botão de download (skins) em cada célula.
+func (ui *uiState) storeThumbGrid(gtx layout.Context, area image.Rectangle,
+	thumbs []storeEntry, dl bool, R func(int, int, int, int) image.Rectangle) {
+	if area.Empty() || len(thumbs) == 0 {
+		return
+	}
+	for len(ui.gridBtns) < len(thumbs) {
+		ui.gridBtns = append(ui.gridBtns, uibtn{})
+	}
+	cols := area.Dx() / 200
+	if cols < 1 {
+		cols = 1
+	}
+	for i, en := range thumbs {
+		cx := area.Min.X + (i%cols)*200
+		cy := area.Min.Y + (i/cols)*178
+		cell := image.Rect(cx, cy, cx+192, cy+174)
+		if cell.Max.Y > area.Max.Y {
+			break
+		}
+		fillRect(gtx.Ops, cell, colMenuBg)
+		// borda de 1px (box() preencheria a célula inteira)
+		fillRect(gtx.Ops, image.Rect(cell.Min.X, cell.Min.Y, cell.Max.X, cell.Min.Y+1), colMenuFrame)
+		fillRect(gtx.Ops, image.Rect(cell.Min.X, cell.Max.Y-1, cell.Max.X, cell.Max.Y), colMenuFrame)
+		fillRect(gtx.Ops, image.Rect(cell.Min.X, cell.Min.Y, cell.Min.X+1, cell.Max.Y), colMenuFrame)
+		fillRect(gtx.Ops, image.Rect(cell.Max.X-1, cell.Min.Y, cell.Max.X, cell.Max.Y), colMenuFrame)
+		imgArea := image.Rect(cx+2, cy+2, cx+190, cy+150)
+		fillRect(gtx.Ops, imgArea, color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF})
+		if img := ui.storeThumb(en.url); img != nil {
+			blitFit(gtx, img, imgArea)
+		}
+		// botão DL em thumbs de skin (-thumb.png), no submenu Skins
+		// e também no diretório skins/ da Loja
+		if dl || strings.HasSuffix(en.name, "-thumb.png") {
+			b := &ui.gridBtns[i]
+			br := R(cx+72, cy+154, 48, 16)
+			st, _ := storeDlState.Load(en.url)
+			lbl := "DL"
+			switch st {
+			case "busy":
+				lbl = "..."
+			case "done":
+				lbl = "OK"
+			}
+			clicked := ui.button(gtx, b, br, func(gtx layout.Context, down bool) {
+				c := colMenuText
+				if down || b.over {
+					fillRect(gtx.Ops, R(0, 0, 48, 16), colMenuHover)
+					c = colMenuHiText
+				} else {
+					fillRect(gtx.Ops, R(0, 0, 48, 16), color.NRGBA{R: 0xD8, G: 0xD4, B: 0xC4, A: 0xFF})
+				}
+				ui.textAt(gtx, ui.fontMenu, unit.Sp(9), lbl, c, image.Pt(20, 3))
+			})
+			if clicked {
+				ui.downloadSkin(en)
+			}
+		}
+	}
+}
+
+// blitFit desenha src em box preservando a proporção (letterbox).
+func blitFit(gtx layout.Context, src image.Image, box image.Rectangle) {
+	sb := src.Bounds()
+	if sb.Empty() || box.Empty() {
+		return
+	}
+	sx, sy := float32(sb.Dx()), float32(sb.Dy())
+	bx, by := float32(box.Dx()), float32(box.Dy())
+	scale := bx / sx
+	if sy*scale > by {
+		scale = by / sy
+	}
+	dw, dh := int(sx*scale+0.5), int(sy*scale+0.5)
+	dst := image.Rect(box.Min.X+(box.Dx()-dw)/2, box.Min.Y+(box.Dy()-dh)/2,
+		box.Min.X+(box.Dx()+dw)/2, box.Min.Y+(box.Dy()+dh)/2)
+	blit(gtx, src, dst)
 }
 
 // menuScrollTo converte posição do thumb na barra para o offset de scroll.
