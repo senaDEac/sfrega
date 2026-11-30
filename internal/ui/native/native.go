@@ -241,7 +241,7 @@ type uiState struct {
 	menuAbout     bool
 	alwaysOnTop   bool
 	menuScale     int
-	menuScroll    int
+	menuScroll    float32
 	menuBarDown   bool
 	menuBarGrab   float32
 	menuWheelTag  event.Tag
@@ -250,6 +250,10 @@ type uiState struct {
 	menuDragTag   event.Tag
 	menuDragY     float32
 	menuDragDown  bool
+	menuVelY      float32   // velocidade do dedo suavizada (px/s, + = scroll p/ baixo)
+	menuVelT      time.Time // timestamp da última amostra de velocidade
+	menuFlingV    float32   // velocidade de inércia após soltar (px/s)
+	menuFlingT    time.Time // último frame do fling
 	updPhase      int // 0=idle, 1=update lists ativo, 3=fade-out
 	updT0         time.Time
 	confirmBtns   [2]uibtn
@@ -268,8 +272,9 @@ type uiState struct {
 	specCap   [spectrum.Bands]float32 // capa branca: persegue o pico com atraso
 }
 
-// wheelMul amplifica o delta da roda (o X11 entrega ~10px por notch).
-const wheelMul = 5
+// wheelMul inverte o sentido da roda (natural: rolar p/ cima sobe) e
+// amplifica o delta (o X11 entrega ~10px por notch).
+const wheelMul = -5
 
 // uibtn é um botão simples via pointer events (sem macro do Clickable).
 type uibtn struct {
@@ -278,6 +283,7 @@ type uibtn struct {
 	over      bool
 	scrollFn  func(dy float32)     // opcional: roda do mouse sobre o botão
 	dragFn    func(dx, dy float32) // opcional: chamado a cada Drag (dx,dy = delta)
+	dragEnd   func()               // opcional: Release/Cancel após Drag (fling)
 	dragDX    float32              // delta acumulado desde o Press
 	dragDY    float32
 	dragPos   f32.Point       // última posição do Drag
@@ -1119,6 +1125,9 @@ func (ui *uiState) button(gtx layout.Context, b *uibtn, r image.Rectangle, face 
 			}
 		case pointer.Release:
 			b.released = true
+			if b.dragEnd != nil && b.moved {
+				b.dragEnd()
+			}
 			// Android não tem botão direito: pressione-e-segure = botão secundário
 			if androidUI() && b.down && time.Since(b.pressAt) > 600*time.Millisecond {
 				b.lastBtns = pointer.ButtonSecondary

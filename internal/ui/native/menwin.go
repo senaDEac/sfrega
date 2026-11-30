@@ -3,8 +3,10 @@ package native
 import (
 	"image"
 	"image/color"
+	"math"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"gioui.org/app"
@@ -45,7 +47,32 @@ var (
 	colMenuThumb  = color.NRGBA{R: 0x9A, G: 0x96, B: 0x86, A: 0xFF}
 	colMenuThumbD = color.NRGBA{R: 0x5A, G: 0x7A, B: 0x9A, A: 0xFF}
 	colMenuUpd    = color.NRGBA{R: 0xB0, G: 0x20, B: 0x20, A: 0xFF}
+	colMenuDl     = color.NRGBA{R: 0x1E, G: 0x8E, B: 0x46, A: 0xFF}
+	colMenuDlHi   = color.NRGBA{R: 0x2E, G: 0xA8, B: 0x58, A: 0xFF}
 )
+
+// dlIconCache guarda o sprite de download já com o preto transparente
+// (chave = imagem fonte do skin).
+var dlIconCache sync.Map // *image.RGBA -> *image.RGBA
+
+// dlIcon devolve o sprite com fundo preto tornado transparente.
+func dlIcon(src *image.RGBA) *image.RGBA {
+	if v, ok := dlIconCache.Load(src); ok {
+		return v.(*image.RGBA)
+	}
+	out := image.NewRGBA(src.Bounds())
+	for y := src.Bounds().Min.Y; y < src.Bounds().Max.Y; y++ {
+		for x := src.Bounds().Min.X; x < src.Bounds().Max.X; x++ {
+			p := src.RGBAAt(x, y)
+			if p.R < 40 && p.G < 40 && p.B < 40 {
+				continue // preto -> transparente
+			}
+			out.SetRGBA(x-src.Bounds().Min.X, y-src.Bounds().Min.Y, p)
+		}
+	}
+	dlIconCache.Store(src, out)
+	return out
+}
 
 // mrow é uma linha do menu: item, separador ou pai de submenu.
 type mrow struct {
@@ -262,22 +289,48 @@ func (ui *uiState) layoutMenu(gtx layout.Context) {
 	if maxScroll < 0 {
 		maxScroll = 0
 	}
-	if ui.menuScroll > maxScroll {
-		ui.menuScroll = maxScroll
+	if m := float32(maxScroll); ui.menuScroll > m {
+		ui.menuScroll = m
 	}
 	if ui.menuScroll < 0 {
 		ui.menuScroll = 0
 	}
 
+	// inércia do fling: continua rolando após soltar o dedo, com
+	// decaimento exponencial; cada frame agenda o próximo até parar
+	if ui.menuFlingV != 0 {
+		now := time.Now()
+		dt := now.Sub(ui.menuFlingT).Seconds()
+		ui.menuFlingT = now
+		if dt <= 0 {
+			dt = 0.001
+		} else if dt > 0.05 {
+			dt = 0.05
+		}
+		before := ui.menuScroll
+		ui.menuScrollDelta(ui.menuFlingV*float32(dt), maxScroll)
+		if ui.menuScroll == before {
+			ui.menuFlingV = 0 // atingiu o limite
+		}
+		ui.menuFlingV *= float32(math.Exp(-2.5 * dt))
+		if math.Abs(float64(ui.menuFlingV)) < 30 {
+			ui.menuFlingV = 0
+		}
+		if ui.menuFlingV != 0 && ui.winMenu != nil {
+			ui.winMenu.Invalidate()
+		}
+	}
+
 	// linhas repassam a roda do mouse para o scroll do menu
 	for i := range ui.menuBtns {
 		ui.menuBtns[i].scrollFn = func(dy float32) {
-			ui.menuScrollDelta(-int(dy), maxScroll)
+			ui.menuScrollDelta(-dy, maxScroll)
 		}
 		if androidUI() {
 			ui.menuBtns[i].dragFn = func(_, dy float32) {
-				ui.menuScrollDelta(-int(dy), maxScroll)
+				ui.menuScrollDrag(dy, maxScroll)
 			}
+			ui.menuBtns[i].dragEnd = ui.menuFlingStart
 		}
 	}
 
@@ -287,7 +340,7 @@ func (ui *uiState) layoutMenu(gtx layout.Context) {
 	}
 
 	cs := clip.Rect(R(2, contentTop, winW-4, availH)).Push(gtx.Ops)
-	y := contentTop - ui.menuScroll
+	y := contentTop - int(ui.menuScroll)
 	bi := 0
 	if gridH > 0 {
 		ui.storeThumbGrid(gtx, R(4, y, rowRight-8, gridH-2), thumbs, maxScroll, R)
@@ -572,13 +625,47 @@ func (ui *uiState) updAlpha() float32 {
 }
 
 // menuScrollDelta aplica um delta de scroll com clamp em [0, maxScroll].
-func (ui *uiState) menuScrollDelta(d, maxScroll int) {
+func (ui *uiState) menuScrollDelta(d float32, maxScroll int) {
 	ui.menuScroll += d
 	if ui.menuScroll < 0 {
 		ui.menuScroll = 0
 	}
-	if ui.menuScroll > maxScroll {
-		ui.menuScroll = maxScroll
+	if m := float32(maxScroll); ui.menuScroll > m {
+		ui.menuScroll = m
+	}
+}
+
+// menuScrollDrag aplica o delta de um arraste de dedo de forma suave:
+// acumula a fração sub-pixel para não perder movimento entre eventos.
+func (ui *uiState) menuScrollDrag(dy float32, maxScroll int) {
+	ui.menuFlingV = 0 // novo toque cancela a inércia
+	// EMA da velocidade do dedo (px/s de scroll) para o fling no release
+	now := time.Now()
+	if !ui.menuVelT.IsZero() {
+		if dt := now.Sub(ui.menuVelT).Seconds(); dt > 0.001 && dt < 0.5 {
+			ui.menuVelY = ui.menuVelY*0.6 + (-dy/float32(dt))*0.4
+		}
+	}
+	ui.menuVelT = now
+	ui.menuScrollDelta(-dy, maxScroll)
+}
+
+// menuFlingStart converte a velocidade medida do dedo em inércia de
+// scroll; chamada no Release de qualquer área de drag do menu.
+func (ui *uiState) menuFlingStart() {
+	v := ui.menuVelY
+	if v > 4000 {
+		v = 4000
+	} else if v < -4000 {
+		v = -4000
+	}
+	ui.menuFlingV = v
+	ui.menuVelY, ui.menuVelT = 0, time.Time{}
+	if v != 0 {
+		ui.menuFlingT = time.Now()
+		if ui.winMenu != nil {
+			ui.winMenu.Invalidate()
+		}
 	}
 }
 
@@ -614,9 +701,14 @@ func (ui *uiState) menuDragScroll(gtx layout.Context, r image.Rectangle, maxScro
 			}
 			dy := e.Position.Y - ui.menuDragY
 			ui.menuDragY = e.Position.Y
-			ui.menuScrollDelta(-int(dy), maxScroll)
-		case pointer.Release, pointer.Cancel:
+			ui.menuScrollDrag(dy, maxScroll)
+		case pointer.Release:
 			ui.menuDragDown = false
+			ui.menuFlingStart()
+		case pointer.Cancel:
+			ui.menuDragDown = false
+			ui.menuFlingV = 0
+			ui.menuVelY, ui.menuVelT = 0, time.Time{}
 		}
 	}
 }
@@ -640,13 +732,7 @@ func (ui *uiState) menuWheel(gtx layout.Context, r image.Rectangle, maxScroll in
 		if !ok {
 			continue
 		}
-		ui.menuScroll -= int(e.Scroll.Y * wheelMul)
-		if ui.menuScroll < 0 {
-			ui.menuScroll = 0
-		}
-		if ui.menuScroll > maxScroll {
-			ui.menuScroll = maxScroll
-		}
+		ui.menuScrollDelta(-e.Scroll.Y*wheelMul, maxScroll)
 	}
 }
 
@@ -655,12 +741,9 @@ func storeGridH(n, w int) int {
 	if n <= 0 {
 		return 0
 	}
-	cols := w / 200
-	if cols < 1 {
-		cols = 1
-	}
+	cols := 2
 	rows := (n + cols - 1) / cols
-	return rows*178 + 4
+	return rows*182 + 4
 }
 
 // storeThumbGrid desenha as imagens do diretório da loja em grade.
@@ -673,40 +756,63 @@ func (ui *uiState) storeThumbGrid(gtx layout.Context, area image.Rectangle,
 	for len(ui.gridBtns) < len(thumbs) {
 		ui.gridBtns = append(ui.gridBtns, uibtn{})
 	}
-	cols := area.Dx() / 200
-	if cols < 1 {
-		cols = 1
-	}
+	cols := 2
+	const cellW = 119 // cx+36..cx+155
 	for i, en := range thumbs {
-		cx := area.Min.X + (i%cols)*200
-		cy := area.Min.Y + (i/cols)*178
-		cell := image.Rect(cx, cy, cx+192, cy+174)
+		// coluna encostada: imgArea (cx+22) colada à borda esquerda da janela (x=2)
+		cx := area.Min.X - 24 + (i%cols)*(cellW+5)
+		cy := area.Min.Y + (i/cols)*182
+		cell := image.Rect(cx+36, cy, cx+155, cy+177)
 		if cell.Max.Y > area.Max.Y {
 			break
 		}
 		fillRect(gtx.Ops, cell, colMenuBg)
-		// borda de 1px (box() preencheria a célula inteira)
-		fillRect(gtx.Ops, image.Rect(cell.Min.X, cell.Min.Y, cell.Max.X, cell.Min.Y+1), colMenuFrame)
-		fillRect(gtx.Ops, image.Rect(cell.Min.X, cell.Max.Y-1, cell.Max.X, cell.Max.Y), colMenuFrame)
-		fillRect(gtx.Ops, image.Rect(cell.Min.X, cell.Min.Y, cell.Min.X+1, cell.Max.Y), colMenuFrame)
-		fillRect(gtx.Ops, image.Rect(cell.Max.X-1, cell.Min.Y, cell.Max.X, cell.Max.Y), colMenuFrame)
-		imgArea := image.Rect(cx+2, cy+2, cx+190, cy+150)
-		if img := ui.storeThumb(en.url); img != nil {
+		// borda amarela da célula (box() preencheria a célula inteira)
+		yellow := color.NRGBA{R: 0xFF, G: 0xFF, B: 0x00, A: 0xFF}
+		fillRect(gtx.Ops, image.Rect(cell.Min.X, cell.Min.Y, cell.Max.X, cell.Min.Y+1), yellow)
+		fillRect(gtx.Ops, image.Rect(cell.Min.X, cell.Max.Y-1, cell.Max.X, cell.Max.Y), yellow)
+		fillRect(gtx.Ops, image.Rect(cell.Min.X, cell.Min.Y, cell.Min.X+1, cell.Max.Y), yellow)
+		fillRect(gtx.Ops, image.Rect(cell.Max.X-1, cell.Min.Y, cell.Max.X, cell.Max.Y), yellow)
+		imgArea := image.Rect(cx+22, cy+2, cx+170, cy+150)
+		img := ui.storeThumb(en.url)
+		cached, _ := storeImgCache.Load(en.url)
+		failed := cached != nil && img == nil
+		if img != nil {
+			// fade-in de ~250ms a partir do primeiro frame com a imagem
+			at, ok := storeFadeAt.Load(en.url)
+			if !ok {
+				at = time.Now()
+				storeFadeAt.Store(en.url, at)
+			}
+			alpha := float32(time.Since(at.(time.Time)).Seconds() / 0.25)
+			if alpha > 1 {
+				alpha = 1
+			}
 			// quadro branco ajustado à imagem + 1px de borda
 			dst := fitRect(img, imgArea)
 			wb := dst.Inset(-1)
+			op := paint.PushOpacity(gtx.Ops, alpha)
 			fillRect(gtx.Ops, wb, color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF})
+			// borda vermelha rente à caixa branca
+			red := color.NRGBA{R: 0xFF, G: 0x00, B: 0x00, A: 0xFF}
+			fillRect(gtx.Ops, image.Rect(wb.Min.X, wb.Min.Y, wb.Max.X, wb.Min.Y+1), red)
+			fillRect(gtx.Ops, image.Rect(wb.Min.X, wb.Max.Y-1, wb.Max.X, wb.Max.Y), red)
+			fillRect(gtx.Ops, image.Rect(wb.Min.X, wb.Min.Y, wb.Min.X+1, wb.Max.Y), red)
+			fillRect(gtx.Ops, image.Rect(wb.Max.X-1, wb.Min.Y, wb.Max.X, wb.Max.Y), red)
 			blit(gtx, img, dst)
-		} else {
-			fillRect(gtx.Ops, imgArea, color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF})
+			op.Pop()
+		} else if !failed {
+			// carregando: área transparente + spinner girando
+			storeSpinner(gtx, imgArea)
 		}
 		// botão DL só em thumbs de skin (-thumb.png) dentro da Loja
 		if strings.HasSuffix(en.name, "-thumb.png") {
 			b := &ui.gridBtns[i]
 			if androidUI() {
 				b.dragFn = func(_, dy float32) {
-					ui.menuScrollDelta(-int(dy), maxScroll)
+					ui.menuScrollDrag(dy, maxScroll)
 				}
+				b.dragEnd = ui.menuFlingStart
 			}
 			br := R(cx+72, cy+154, 48, 16)
 			st, _ := storeDlState.Load(en.url)
@@ -718,19 +824,54 @@ func (ui *uiState) storeThumbGrid(gtx layout.Context, area image.Rectangle,
 				lbl = "OK"
 			}
 			clicked := ui.button(gtx, b, br, func(gtx layout.Context, down bool) {
-				c := colMenuText
+				c := colMenuHiText
 				if down || b.over {
-					fillRect(gtx.Ops, R(0, 0, 48, 16), colMenuHover)
-					c = colMenuHiText
+					fillRect(gtx.Ops, R(0, 0, 48, 16), colMenuDlHi)
 				} else {
-					fillRect(gtx.Ops, R(0, 0, 48, 16), color.NRGBA{R: 0xD8, G: 0xD4, B: 0xC4, A: 0xFF})
+					fillRect(gtx.Ops, R(0, 0, 48, 16), colMenuDl)
 				}
-				ui.textAt(gtx, ui.fontMenu, unit.Sp(9), lbl, c, image.Pt(20, 3))
+				if st == nil {
+					// sprite de download (VIDEO 69,56-83,64, preto
+					// transparente) no lugar do texto "DL"
+					if spr := ui.skin.Load().Spr("VIDEO", image.Rect(69, 56, 83, 64)); spr != nil {
+						blit(gtx, dlIcon(spr), image.Rect(17, 4, 31, 12))
+					}
+				} else {
+					ui.textAt(gtx, ui.fontMenu, unit.Sp(9), lbl, c, image.Pt(20, 3))
+				}
 			})
 			if clicked {
 				ui.downloadSkin(en)
 			}
 		}
+	}
+}
+
+// storeFadeAt marca quando cada thumb ficou pronta (fade-in).
+var storeFadeAt sync.Map // url -> time.Time
+
+// storeSpinner desenha um spinner de 8 pontos girando no centro de r.
+func storeSpinner(gtx layout.Context, r image.Rectangle) {
+	if r.Empty() {
+		return
+	}
+	cx := float32(r.Min.X+r.Max.X) / 2
+	cy := float32(r.Min.Y+r.Max.Y) / 2
+	rad := float32(min(r.Dx(), r.Dy())) * 0.22
+	if rad < 6 {
+		rad = 6
+	}
+	phase := float64(time.Now().UnixMilli()%1000) / 1000 * 2 * math.Pi
+	col := color.NRGBA{R: 0x40, G: 0x40, B: 0x40, A: 0xFF}
+	for i := 0; i < 8; i++ {
+		a := phase + float64(i)*math.Pi/4
+		// rastro: pontos "atrás" do fase ficam mais apagados
+		d := math.Mod(phase-float64(i)*math.Pi/4+2*math.Pi, 2*math.Pi)
+		c := col
+		c.A = uint8(40 + 215*math.Max(0, 1-d/(math.Pi/2)))
+		x := int(cx + rad*float32(math.Cos(a)))
+		y := int(cy + rad*float32(math.Sin(a)))
+		fillRect(gtx.Ops, image.Rect(x-1, y-1, x+2, y+2), c)
 	}
 }
 
@@ -771,7 +912,7 @@ func (ui *uiState) menuScrollTo(thumbY float32, top float32, availH, thumbH, max
 	if ny > maxT {
 		ny = maxT
 	}
-	ui.menuScroll = int(ny * float32(maxScroll) / maxT)
+	ui.menuScroll = ny * float32(maxScroll) / maxT
 }
 
 // menuScrollbar desenha e processa a barra de rolagem vertical.
@@ -792,7 +933,7 @@ func (ui *uiState) menuScrollbar(gtx layout.Context, winW, top, availH, totalH, 
 	}
 	thumbY := top
 	if maxScroll > 0 {
-		thumbY = top + (availH-thumbH)*ui.menuScroll/maxScroll
+		thumbY = top + int(float32(availH-thumbH)*ui.menuScroll/float32(maxScroll))
 	}
 	thumbCol := colMenuThumb
 	if ui.menuBarDown {
@@ -830,13 +971,7 @@ func (ui *uiState) menuScrollbar(gtx layout.Context, winW, top, availH, totalH, 
 			ui.menuScrollTo(e.Position.Y-ui.menuBarGrab,
 				float32(top), availH, thumbH, maxScroll)
 		case pointer.Scroll:
-			ui.menuScroll -= int(e.Scroll.Y * wheelMul)
-			if ui.menuScroll < 0 {
-				ui.menuScroll = 0
-			}
-			if ui.menuScroll > maxScroll {
-				ui.menuScroll = maxScroll
-			}
+			ui.menuScrollDelta(-e.Scroll.Y*wheelMul, maxScroll)
 		case pointer.Release, pointer.Cancel:
 			ui.menuBarDown = false
 		}
