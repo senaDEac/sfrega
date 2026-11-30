@@ -284,13 +284,14 @@ func (ui *uiState) layoutMenu(gtx layout.Context) {
 	}
 	// fileiras de texto à direita menos a margem do grid (cell 52px)
 	rowRight := winW - 4
-	gridH := storeGridH(len(thumbs), rowRight-12)
+	cols := ui.storeCols()
+	gridH := storeGridH(len(thumbs), rowRight-12, cols)
 	totalH := gridH + rowsH
 	needBar := totalH > availH
 	if needBar {
 		// com scrollbar o rowRight encolhe -> recalcula a grade
 		rowRight = winW - 17
-		gridH = storeGridH(len(thumbs), rowRight-12)
+		gridH = storeGridH(len(thumbs), rowRight-12, cols)
 		totalH = gridH + rowsH
 		needBar = totalH > availH
 	}
@@ -822,12 +823,26 @@ func (ui *uiState) menuWheel(gtx layout.Context, r image.Rectangle, maxScroll in
 	}
 }
 
+// storeCols retorna as colunas do grid da loja: 1 dentro de spectrum/,
+// 2 nos demais diretórios.
+func (ui *uiState) storeCols() int {
+	ui.mu.Lock()
+	cur := ui.storeCur
+	ui.mu.Unlock()
+	if strings.Contains(strings.ToLower(cur), "/spectrum/") {
+		return 1
+	}
+	return 2
+}
+
 // storeGridH calcula a altura do grid de thumbnails (células de 80px).
-func storeGridH(n, w int) int {
+func storeGridH(n, w, cols int) int {
 	if n <= 0 {
 		return 0
 	}
-	cols := 2
+	if cols < 1 {
+		cols = 1
+	}
 	rows := (n + cols - 1) / cols
 	return rows*182 + 4
 }
@@ -842,18 +857,39 @@ func (ui *uiState) storeThumbGrid(gtx layout.Context, area image.Rectangle,
 	for len(ui.gridBtns) < len(thumbs) {
 		ui.gridBtns = append(ui.gridBtns, uibtn{})
 	}
-	cols := 2
+	cols := ui.storeCols()
 	const cellW = 119 // cx+36..cx+155
 	for i, en := range thumbs {
-		// coluna encostada: imgArea (cx+22) colada à borda esquerda da janela (x=2)
+		// coluna encostada: imgArea (cx+22) colada à borda esquerda da janela (x=2);
+		// em spectrum/ (1 coluna) a coluna fica centrada na área
 		cx := area.Min.X - 24 + (i%cols)*(cellW+5)
+		if cols == 1 {
+			cx = (area.Min.X+area.Max.X)/2 - 96
+		}
 		cy := area.Min.Y + (i/cols)*182
 		cell := image.Rect(cx+36, cy, cx+155, cy+177)
+		if cols == 1 {
+			// spectrum: caixa laranja +50px de cada lado, -40px em cima e embaixo
+			cell = image.Rect(cx-14, cy+40, cx+205, cy+137)
+		}
 		if cell.Max.Y > area.Max.Y {
 			break
 		}
 		fillRect(gtx.Ops, cell, colMenuBg)
+		if cols == 1 {
+			// borda laranja da célula (spectrum)
+			orange := color.NRGBA{R: 0xFF, G: 0xA5, B: 0x00, A: 0xFF}
+			fillRect(gtx.Ops, image.Rect(cell.Min.X, cell.Min.Y, cell.Max.X, cell.Min.Y+1), orange)
+			fillRect(gtx.Ops, image.Rect(cell.Min.X, cell.Max.Y-1, cell.Max.X, cell.Max.Y), orange)
+			fillRect(gtx.Ops, image.Rect(cell.Min.X, cell.Min.Y, cell.Min.X+1, cell.Max.Y), orange)
+			fillRect(gtx.Ops, image.Rect(cell.Max.X-1, cell.Min.Y, cell.Max.X, cell.Max.Y), orange)
+		}
 		imgArea := image.Rect(cx+22, cy+2, cx+170, cy+150)
+		if cols == 1 {
+			// spectrum: imagem 13px acima, mais perto do topo da caixa laranja
+			ia := cell.Inset(4)
+			imgArea = image.Rect(ia.Min.X, ia.Min.Y-13, ia.Max.X, ia.Max.Y-13)
+		}
 		img := ui.storeThumb(en.url)
 		cached, _ := storeImgCache.Load(en.url)
 		failed := cached != nil && img == nil
@@ -873,6 +909,14 @@ func (ui *uiState) storeThumbGrid(gtx layout.Context, area image.Rectangle,
 			wb := dst.Inset(-1)
 			op := paint.PushOpacity(gtx.Ops, alpha)
 			fillRect(gtx.Ops, wb, color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF})
+			if cols == 1 {
+				// borda vermelha rente à caixa branca (spectrum)
+				red := color.NRGBA{R: 0xFF, G: 0x00, B: 0x00, A: 0xFF}
+				fillRect(gtx.Ops, image.Rect(wb.Min.X, wb.Min.Y, wb.Max.X, wb.Min.Y+1), red)
+				fillRect(gtx.Ops, image.Rect(wb.Min.X, wb.Max.Y-1, wb.Max.X, wb.Max.Y), red)
+				fillRect(gtx.Ops, image.Rect(wb.Min.X, wb.Min.Y, wb.Min.X+1, wb.Max.Y), red)
+				fillRect(gtx.Ops, image.Rect(wb.Max.X-1, wb.Min.Y, wb.Max.X, wb.Max.Y), red)
+			}
 			blit(gtx, img, dst)
 			op.Pop()
 		} else if !failed {
