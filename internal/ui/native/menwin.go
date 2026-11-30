@@ -843,8 +843,12 @@ func storeGridH(n, w, cols int) int {
 	if cols < 1 {
 		cols = 1
 	}
+	pitch := 182
+	if cols == 1 {
+		pitch = 107 // spectrum: caixas laranja com 10px de intervalo
+	}
 	rows := (n + cols - 1) / cols
-	return rows*182 + 4
+	return rows*pitch + 4
 }
 
 // storeThumbGrid desenha as imagens do diretório da loja em grade.
@@ -866,7 +870,11 @@ func (ui *uiState) storeThumbGrid(gtx layout.Context, area image.Rectangle,
 		if cols == 1 {
 			cx = (area.Min.X+area.Max.X)/2 - 96
 		}
-		cy := area.Min.Y + (i/cols)*182
+		pitch := 182
+		if cols == 1 {
+			pitch = 107
+		}
+		cy := area.Min.Y + (i/cols)*pitch
 		cell := image.Rect(cx+36, cy, cx+155, cy+177)
 		if cols == 1 {
 			// spectrum: caixa laranja +50px de cada lado, -40px em cima e embaixo
@@ -923,8 +931,10 @@ func (ui *uiState) storeThumbGrid(gtx layout.Context, area image.Rectangle,
 			// carregando: área transparente + spinner girando
 			storeSpinner(gtx, imgArea)
 		}
-		// botão DL só em thumbs de skin (-thumb.png) dentro da Loja
-		if strings.HasSuffix(en.name, "-thumb.png") {
+		// botão DL: thumbs de skin (-thumb.png) ou qualquer imagem do
+		// spectrum/ (preview .png -> baixa a pasta da variante)
+		isThumb := strings.HasSuffix(en.name, "-thumb.png")
+		if isThumb || (cols == 1 && isStoreImage(en.name)) {
 			b := &ui.gridBtns[i]
 			if androidUI() {
 				b.dragFn = func(_, dy float32) {
@@ -933,6 +943,10 @@ func (ui *uiState) storeThumbGrid(gtx layout.Context, area image.Rectangle,
 				b.dragEnd = ui.menuFlingStart
 			}
 			br := R(cx+72, cy+154, 48, 16)
+			if cols == 1 {
+				// spectrum: dentro da caixa laranja, junto à base
+				br = R(cx-10, cy+121, 48, 16)
+			}
 			st, _ := storeDlState.Load(en.url)
 			lbl := "DL"
 			switch st {
@@ -959,7 +973,11 @@ func (ui *uiState) storeThumbGrid(gtx layout.Context, area image.Rectangle,
 				}
 			})
 			if clicked {
-				ui.downloadSkin(en)
+				if isThumb {
+					ui.downloadSkin(en)
+				} else {
+					ui.downloadSpec(en)
+				}
 			}
 		}
 	}

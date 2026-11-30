@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"sfrega/internal/language"
+	"sfrega/internal/spectrum"
 )
 
 // storeEntry é uma linha do índice da loja (diretório ou arquivo).
@@ -268,6 +269,142 @@ func (ui *uiState) downloadSkin(thumb storeEntry) {
 			w.Invalidate()
 		}
 	}()
+}
+
+// downloadSpec baixa a variante de espectro inteira para a pasta local
+// de spectrum: o preview <nome>.png e o conteúdo da pasta irmã <nome>/
+// (config.json + PNGs) vão para SpecDir()/<nome>.png e SpecDir()/<nome>/.
+func (ui *uiState) downloadSpec(thumb storeEntry) {
+	name := strings.TrimSuffix(thumb.name, ".png")
+	if name == thumb.name || name == "" {
+		return
+	}
+	base := strings.TrimSuffix(thumb.url, thumb.name)
+	if _, busy := storeDlState.LoadOrStore(thumb.url, "busy"); busy {
+		return
+	}
+	go func() {
+		cli := &http.Client{Timeout: 60 * time.Second}
+		// a pasta da variante pode divergir do preview em caixa
+		// (VU-Leds-80/ vs vu-leds-80.png): resolve o nome real no índice
+		dirName := resolveSpecDir(cli, base, name)
+		if dirName == "" {
+			storeDlState.Delete(thumb.url)
+			notifySend("sfrega", "Falha ao baixar: "+name)
+			if w := ui.winMenu; w != nil {
+				w.Invalidate()
+			}
+			return
+		}
+		ok, folder := fetchSpecFiles(cli, base+dirName+"/", thumb, dirName)
+		if folder && ok > 0 {
+			storeDlState.Store(thumb.url, "done")
+			notifySend("sfrega", "Espectro baixado: "+dirName)
+		} else {
+			storeDlState.Delete(thumb.url)
+			notifySend("sfrega", "Falha ao baixar: "+dirName)
+		}
+		if w := ui.winMenu; w != nil {
+			w.Invalidate()
+		}
+	}()
+}
+
+// resolveSpecDir procura no índice base a pasta cujo nome (sem /)
+// corresponda ao preview name, ignorando caixa. "" se não achar.
+func resolveSpecDir(cli *http.Client, base, name string) string {
+	resp, err := cli.Get(base)
+	if err != nil {
+		return ""
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	status := resp.StatusCode
+	resp.Body.Close()
+	if err != nil || status != 200 {
+		return ""
+	}
+	var fuzzy string
+	for _, e := range parseStoreIndex(string(body), base) {
+		if !e.dir {
+			continue
+		}
+		d := strings.TrimSuffix(e.name, "/")
+		if strings.EqualFold(d, name) {
+			return d
+		}
+		// fallback: nome do preview pode ter letra a mais/menos
+		// (Classic.png -> Clasic/, Osciloscope.png -> Oscilloscope/)
+		if fuzzy == "" && (subseqFold(name, d) || subseqFold(d, name)) {
+			fuzzy = d
+		}
+	}
+	return fuzzy
+}
+
+// subseqFold reports whether a é subsequência de b, ignorando caixa.
+func subseqFold(a, b string) bool {
+	ai := 0
+	for i := 0; i < len(b) && ai < len(a); i++ {
+		if lowerAt(a, ai) == lowerAt(b, i) {
+			ai++
+		}
+	}
+	return ai == len(a)
+}
+
+func lowerAt(s string, i int) byte {
+	c := s[i]
+	if c >= 'A' && c <= 'Z' {
+		return c + 32
+	}
+	return c
+}
+
+// fetchSpecFiles baixa o preview .png para SpecDir()/ e cada arquivo da
+// pasta dirName para SpecDir()/dirName/. Retorna total e se a pasta veio.
+func fetchSpecFiles(cli *http.Client, idxURL string, thumb storeEntry, dirName string) (int, bool) {
+	ok := 0
+	get := func(u, dst string) bool {
+		r, err := cli.Get(u)
+		if err != nil {
+			return false
+		}
+		b, err := io.ReadAll(io.LimitReader(r.Body, 32<<20))
+		st := r.StatusCode
+		r.Body.Close()
+		if err != nil || st != 200 {
+			return false
+		}
+		_ = os.MkdirAll(filepath.Dir(dst), 0o755)
+		return os.WriteFile(dst, b, 0o644) == nil
+	}
+	// 1) a imagem preview na raiz da pasta spectrum local
+	if get(thumb.url, filepath.Join(spectrum.SpecDir(), thumb.name)) {
+		ok++
+	}
+	// 2) conteúdo da pasta da variante
+	resp, err := cli.Get(idxURL)
+	if err != nil {
+		return ok, false
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	status := resp.StatusCode
+	resp.Body.Close()
+	if err != nil || status != 200 {
+		return ok, false
+	}
+	dir := filepath.Join(spectrum.SpecDir(), dirName)
+	folder := false
+	for _, e := range parseStoreIndex(string(body), idxURL) {
+		if e.dir || e.name == ".." {
+			continue
+		}
+		if get(e.url, filepath.Join(dir, filepath.Base(e.name))) {
+			ok++
+			folder = true
+		}
+	}
+	return ok, folder
 }
 
 // notifySend dispara uma notificação do sistema (silencioso se indisponível).
