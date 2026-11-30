@@ -142,21 +142,46 @@ func (ui *uiState) shadeBar(gtx layout.Context, r image.Rectangle) {
 			ui.spectrumDraw(gtx, R(149, 1, 36, 16))
 		}
 
-		// ---- volume (mini slider) ----
-		volR := R(187, 6, 28, 6)
-		fillRect(gtx.Ops, volR, color.NRGBA{R: 0x18, G: 0x1C, B: 0x28, A: 0xFF})
-		vw := int(ui.volDrag.val * 28)
-		if vw > 0 {
-			fillRect(gtx.Ops, image.Rect(volR.Min.X, volR.Min.Y, volR.Min.X+vw, volR.Max.Y),
-				color.NRGBA{R: 0x5E, G: 0xC8, B: 0x50, A: 0xFF})
-		}
-		ui.scrub(gtx, &ui.volDrag, R(187, 4, 28, 10))
+		// ---- fundo da caixa de tempo: cor do pixel MAIN(25,35) = preto ----
+		fillRect(gtx.Ops, R(186, 2, 43, 15), color.NRGBA{R: 0, G: 0, B: 0, A: 0xFF})
 
-		// ---- EQ / PL ----
-		ui.eqplBtn(gtx, &ui.btnEQ, "SHUFREP", R(217, 4, 12, 10), ui.eqOpen,
-			R(0, 62, 23, 11), R(46, 61, 23, 11), R(0, 73, 23, 11), R(46, 72, 23, 11),
-			func() { ui.toggleEQ() })
-		ui.eqplBtn(gtx, &ui.btnPL, "SHUFREP", R(231, 4, 12, 10), ui.plMain.plOpen,
+		// ---- tempo restante sobre o sprite (glifos NUMBERS.png) ----
+		if dur := ui.p.Duration(); dur > 0 {
+			rem := int((dur - ui.p.Position()).Seconds())
+			if rem < 0 {
+				rem = 0
+			}
+			s := fmt.Sprintf("-%d:%02d", rem/60, rem%60)
+			w := 0
+			for _, r := range s {
+				if r >= '0' && r <= '9' {
+					w += 8
+				} else {
+					w += 5
+				}
+			}
+			x := 189 + (38-w)/2 - 5 + 4
+			y := 3
+			green := color.NRGBA{R: 0, G: 0xFF, B: 0, A: 0xFF}
+			for _, r := range s {
+				gw := 5
+				switch {
+				case r >= '0' && r <= '9':
+					gw = 8
+					ui.sprFit(gtx, "NUMBERS", R(int(r-'0')*9, 0, 9, 13),
+						image.Rect(x, y, x+gw, y+13))
+				case r == '-':
+					fillRect(gtx.Ops, image.Rect(x+1, y+6, x+4, y+7), green)
+				case r == ':':
+					fillRect(gtx.Ops, image.Rect(x+2, y+3, x+3, y+5), green)
+					fillRect(gtx.Ops, image.Rect(x+2, y+8, x+3, y+10), green)
+				}
+				x += gw
+			}
+		}
+
+		// ---- PL ----
+		ui.eqplBtn(gtx, &ui.btnPL, "SHUFREP", R(232, 4, 12, 10), ui.plMain.plOpen,
 			R(23, 62, 23, 11), R(69, 61, 23, 11), R(23, 73, 23, 11), R(69, 72, 23, 11),
 			func() { ui.plMain.toggle() })
 
