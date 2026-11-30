@@ -164,6 +164,8 @@ type uiState struct {
 	btnEject, btnMin, btnSize, btnClose          uibtn
 	btnOpt                                       uibtn
 	btnEQ, btnPL                                 uibtn
+	btnTime, btnLCD                              uibtn
+	timeRemain                                   bool // tempo: true = regressivo, false = decorrido
 	btnShuf, btnRep                              uibtn
 	btnGenex, btnGenex2                          uibtn
 	tagShadeClose                                event.Tag // zona close c/ esquema do drag (Android)
@@ -1219,6 +1221,7 @@ func Run(p *player.Player, musicDirs []string) error {
 		fontMenuBold: font.Font{Typeface: "Liberation Sans", Weight: font.Bold},
 		shuffle:      loadFlag("shuffle.txt"),
 		repeat:       loadFlag("repeat.txt"),
+		timeRemain:   true,
 	}
 	p.SetShuffle(ui.shuffle)
 	p.SetRepeat(ui.repeat)

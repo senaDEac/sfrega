@@ -252,8 +252,16 @@ func (ui *uiState) layoutEQ(gtx layout.Context) {
 	}
 	if ui.spriteBtn(gtx, &ui.btnEQSize, "TITLEBAR", R(254, 3, 9, 9), R(0, 18, 9, 9), R(9, 18, 9, 9)) {
 		if w := ui.eqWin(); w != nil {
-			toggleWindowScale(&ui.eqScale, w, unit.Dp(275), unit.Dp(116))
+			h := unit.Dp(116)
+			if ui.shadeEQ.on {
+				h = unit.Dp(14)
+			}
+			toggleWindowScale(&ui.eqScale, w, unit.Dp(275), h)
 			saveScale("eqscale.txt", ui.eqScale)
+			wmShadeFull("Equalizador", shadePx(ui.eqScale, 116))
+			if ui.shadeEQ.on {
+				wmResize("Equalizador", 275*ui.eqScale, shadePx(ui.eqScale, 14))
+			}
 		}
 	}
 

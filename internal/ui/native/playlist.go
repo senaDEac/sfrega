@@ -484,11 +484,19 @@ func (pl *plw) plShadeBar(gtx layout.Context, winW int, R func(int, int, int, in
 	}
 	if pl.ui.spriteBtn(gtx, &pl.btnPLSize, "TITLEBAR", R(winW-21, 4, 9, 9), R(0, 18, 9, 9), R(9, 18, 9, 9)) {
 		if w := pl.window(); w != nil {
-			toggleWindowScale(&pl.plScale, w, pl.plWidth, pl.plHeight)
+			h := pl.plHeight
+			if pl.shadePL.on {
+				h = unit.Dp(18)
+			}
+			toggleWindowScale(&pl.plScale, w, pl.plWidth, h)
 			if pl.key == "pl" {
 				saveScale("plscale.txt", pl.plScale)
 			} else {
 				pl.saveJSON()
+			}
+			if pl.shadePL.on {
+				wmShadeFull(pl.name, int(pl.plHeight)*pl.plScale)
+				wmResize(pl.name, int(pl.plWidth)*pl.plScale, shadePx(pl.plScale, 18))
 			}
 		}
 	}
@@ -573,11 +581,19 @@ func (pl *plw) plTopBar(gtx layout.Context, winW int, R func(int, int, int, int)
 	}
 	if pl.ui.spriteBtn(gtx, &pl.btnPLSize, "TITLEBAR", R(winW-21, 3, 9, 9), R(0, 18, 9, 9), R(9, 18, 9, 9)) {
 		if w := pl.window(); w != nil {
-			toggleWindowScale(&pl.plScale, w, pl.plWidth, pl.plHeight)
+			h := pl.plHeight
+			if pl.shadePL.on {
+				h = unit.Dp(18)
+			}
+			toggleWindowScale(&pl.plScale, w, pl.plWidth, h)
 			if pl.key == "pl" {
 				saveScale("plscale.txt", pl.plScale)
 			} else {
 				pl.saveJSON()
+			}
+			if pl.shadePL.on {
+				wmShadeFull(pl.name, int(pl.plHeight)*pl.plScale)
+				wmResize(pl.name, int(pl.plWidth)*pl.plScale, shadePx(pl.plScale, 18))
 			}
 		}
 	}

@@ -30,6 +30,12 @@ func main() {
 	flag.Parse()
 	args := flag.Args()
 
+	// instância única ANTES do Prepare: a 2ª execução não pode abrir o
+	// dispositivo de áudio e derrubar o som da instância já rodando
+	if !*webMode && !singleInstance() {
+		return
+	}
+
 	p, musicDirs, err := launch.Prepare(args)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

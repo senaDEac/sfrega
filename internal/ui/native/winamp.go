@@ -145,13 +145,29 @@ func (ui *uiState) shadeBar(gtx layout.Context, r image.Rectangle) {
 		// ---- fundo da caixa de tempo: cor do pixel MAIN(25,35) = preto ----
 		fillRect(gtx.Ops, R(186, 2, 43, 15), color.NRGBA{R: 0, G: 0, B: 0, A: 0xFF})
 
-		// ---- tempo restante sobre o sprite (glifos NUMBERS.png) ----
+		// clique na caixa alterna tempo restante ↔ decorrido
+		// (desligado com a lupa aberta — a fileira de botões cobre a área)
+		if !ui.shadeLupaOn && ui.button(gtx, &ui.btnTime, R(186, 2, 43, 15),
+			func(gtx layout.Context, down bool) {}) {
+			ui.timeRemain = !ui.timeRemain
+		}
+
+		// ---- tempo sobre o sprite (glifos NUMBERS.png) ----
 		if dur := ui.p.Duration(); dur > 0 {
-			rem := int((dur - ui.p.Position()).Seconds())
-			if rem < 0 {
-				rem = 0
+			var s string
+			if ui.timeRemain {
+				rem := int((dur - ui.p.Position()).Seconds())
+				if rem < 0 {
+					rem = 0
+				}
+				s = fmt.Sprintf("-%d:%02d", rem/60, rem%60)
+			} else {
+				el := int(ui.p.Position().Seconds())
+				if el < 0 {
+					el = 0
+				}
+				s = fmt.Sprintf("%d:%02d", el/60, el%60)
 			}
-			s := fmt.Sprintf("-%d:%02d", rem/60, rem%60)
 			w := 0
 			for _, r := range s {
 				if r >= '0' && r <= '9' {
@@ -195,6 +211,11 @@ func (ui *uiState) shadeBar(gtx layout.Context, r image.Rectangle) {
 			toggleWindowScale(&ui.mainScale, ui.winMain, unit.Dp(275), h)
 			saveMainScale(ui.mainScale)
 			wmShadeFull("sfrega", shadePx(ui.mainScale, 107))
+			if ui.shadeMain.on {
+				// janela shade foi redimensionada via X11 fora do Gio:
+				// força o novo tamanho p/ não sobrar área branca
+				wmResize("sfrega", 275*ui.mainScale, shadePx(ui.mainScale, 18))
+			}
 		}
 
 		// ---- fechar ----
@@ -354,7 +375,18 @@ func (ui *uiState) shadeLupa(gtx layout.Context) {
 func (ui *uiState) lcdContent(gtx layout.Context) {
 	R := func(x, y, w, h int) image.Rectangle { return image.Rect(x, y, x+w, y+h) }
 
+	// clique nos dígitos alterna tempo restante ↔ decorrido
+	if ui.button(gtx, &ui.btnLCD, R(26, 24, 66, 16),
+		func(gtx layout.Context, down bool) {}) {
+		ui.timeRemain = !ui.timeRemain
+	}
+
 	s := int(ui.p.Position().Seconds())
+	if ui.timeRemain {
+		if dur := ui.p.Duration(); dur > 0 {
+			s = int((dur - ui.p.Position()).Seconds())
+		}
+	}
 	if s < 0 {
 		s = 0
 	}
