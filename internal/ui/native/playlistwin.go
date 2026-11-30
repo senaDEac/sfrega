@@ -40,6 +40,7 @@ type plw struct {
 	plSizeW     int
 	plSizeH     int
 	shadePL     shadeClk
+	shadePLTag2 event.Tag // fatia esquerda da barra (duplo-clique p/ shade)
 	plPosDrag   fader
 	plList      widget.List
 	plRowClicks []uibtn
@@ -96,13 +97,19 @@ type plw struct {
 	favPendP      radioPick
 	favScrollX    float32 // pan da canvas de favoritos (px)
 	favScrollY    float32
-	favPosMig     bool  // migrou pos(legado)→pospx uma vez
-	favBarV       uibtn // scrollbar vertical do box
-	favBarH       uibtn // scrollbar horizontal do box
-	favMiniScroll int   // offset (px) da faixa de ícones na barra compacta
-	favMiniL      uibtn // botão "rolar ícones p/ esquerda" na barra
-	favMiniR      uibtn // botão "rolar ícones p/ direita" na barra
-	favMiniR2     uibtn // segunda cópia do botão "rolar p/ direita"
+	favPosMig     bool    // migrou pos(legado)→pospx uma vez
+	favBarV       uibtn   // scrollbar vertical do box
+	favBarH       uibtn   // scrollbar horizontal do box
+	favMiniScroll int     // offset (px) da faixa de ícones na barra compacta
+	favMiniL      uibtn   // botão "rolar ícones p/ esquerda" na barra
+	favMiniR      uibtn   // botão "rolar ícones p/ direita" na barra
+	favMiniR2     uibtn   // segunda cópia do botão "rolar p/ direita"
+	favMiniBtns   []uibtn // cliques nos ícones da faixa compacta
+	favR2Arm      bool    // rearma o resize da última seta (drag vs clique)
+	favMiniDragOn bool    // reordenação por arrasto ativa na faixa
+	favMiniDragI  int     // índice atual (em Favoritos) do ícone arrastado
+	favMiniDragB  int     // slot uibtn que capturou o ponteiro
+	favMiniDragDX float32 // offset sub-célula do ícone arrastado (px)
 
 	plArtistOpen      bool
 	plArtistExpand    string
@@ -172,12 +179,15 @@ type plState struct {
 // legado (txts) e usa a lista do player; as demais leem o próprio json.
 func (ui *uiState) newPLW(name, key string) *plw {
 	pl := &plw{
-		ui:         ui,
-		name:       name,
-		key:        key,
-		meta:       &plMeta{},
-		plSel:      -1,
-		plMenuOpen: -1,
+		ui:           ui,
+		name:         name,
+		key:          key,
+		meta:         &plMeta{},
+		plSel:        -1,
+		plMenuOpen:   -1,
+		shadePLTag2:  new(int),
+		favR2Arm:     true,
+		favMiniDragI: -1,
 	}
 	if key == "pl" {
 		pl.plGenreOpen = loadGenreOpen()

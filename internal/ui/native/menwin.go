@@ -159,7 +159,13 @@ func (ui *uiState) menuLoop() {
 			return
 		case app.FrameEvent:
 			gtx := app.NewContext(&ops, e)
-			gtx = beginScaledFrame(gtx, ui.menuScale, image.Pt(275, 232))
+			sc := ui.menuScale
+			if sc < 1 {
+				sc = 1
+			}
+			// tamanho real da janela (pode ter sido redimensionada)
+			gtx = beginScaledFrame(gtx, sc, image.Pt(
+				gtx.Constraints.Max.X/sc, gtx.Constraints.Max.Y/sc))
 			ui.layoutMenu(gtx)
 			e.Frame(gtx.Ops)
 		}
@@ -170,22 +176,30 @@ func (ui *uiState) menuLoop() {
 // (MAIN.png + titlebar + botões), exceto o miolo — fundo azul escuro.
 func (ui *uiState) layoutMenu(gtx layout.Context) {
 	R := func(x, y, w, h int) image.Rectangle { return image.Rect(x, y, x+w, y+h) }
+	winW := gtx.Constraints.Max.X
+	winH := gtx.Constraints.Max.Y
+	if winW < 200 {
+		winW = 200
+	}
+	if winH < 120 {
+		winH = 120
+	}
 
-	ui.spr(gtx, "MAIN", R(0, 0, 275, 107), R(0, 0, 275, 107))
-	// altura dobrada: estende laterais e base com as bordas do MAIN
-	ui.spr(gtx, "MAIN", R(0, 0, 2, 107), R(0, 107, 2, 125))
-	ui.spr(gtx, "MAIN", R(273, 0, 2, 107), R(273, 107, 2, 125))
-	ui.spr(gtx, "MAIN", R(0, 97, 275, 10), R(0, 222, 275, 10))
-	ui.spr(gtx, "TITLEBAR", R(47, 0, 222, 11), R(20, 0, 222, 11))
-	ui.spr(gtx, "TITLEBAR", R(0, 0, 9, 9), R(6, 3, 9, 9))
+	ui.spr(gtx, "MAIN", R(0, 0, 275, 107), R(0, 0, winW, 107))
+	// altura variável: estica laterais e base com as bordas do MAIN
+	ui.spr(gtx, "MAIN", R(0, 0, 2, 107), R(0, 107, 2, winH-10))
+	ui.spr(gtx, "MAIN", R(273, 0, 2, 107), R(winW-2, 107, 2, winH-10))
+	ui.spr(gtx, "MAIN", R(0, 97, 275, 10), R(0, winH-10, winW, 10))
+	ui.spr(gtx, "TITLEBAR", R(20, 0, 222, 11), R(47, 0, winW-6, 11))
+	ui.spr(gtx, "TITLEBAR", R(6, 3, 9, 9), R(0, 0, 9, 9))
 
-	dragArea(gtx, R(16, 0, 228, 11))
-	dragAreaX11(gtx, R(16, 0, 228, 11), nil, dragTagMenu)
-	if ui.spriteBtn(gtx, &ui.btnMenuMin, "TITLEBAR", R(244, 3, 9, 9),
+	dragArea(gtx, R(16, 0, winW-47, 11))
+	dragAreaX11(gtx, R(16, 0, winW-47, 11), nil, dragTagMenu)
+	if ui.spriteBtn(gtx, &ui.btnMenuMin, "TITLEBAR", R(winW-31, 3, 9, 9),
 		R(9, 0, 9, 9), R(9, 9, 9, 9)) {
 		minimizeWindow(ui.winMenu)
 	}
-	if ui.spriteBtn(gtx, &ui.btnMenuSize, "TITLEBAR", R(254, 3, 9, 9),
+	if ui.spriteBtn(gtx, &ui.btnMenuSize, "TITLEBAR", R(winW-21, 3, 9, 9),
 		R(0, 18, 9, 9), R(9, 18, 9, 9)) {
 		ui.mu.Lock()
 		w := ui.winMenu
@@ -194,22 +208,23 @@ func (ui *uiState) layoutMenu(gtx layout.Context) {
 			toggleWindowScale(&ui.menuScale, w, unit.Dp(275), unit.Dp(116))
 		}
 	}
-	if ui.spriteBtn(gtx, &ui.btnMenuClose, "TITLEBAR", R(264, 3, 9, 9),
+	if ui.spriteBtn(gtx, &ui.btnMenuClose, "TITLEBAR", R(winW-11, 3, 9, 9),
 		R(18, 0, 9, 9), R(18, 9, 9, 9)) {
 		ui.closeMenu()
 	}
 
 	// miolo: fundo azul escuro + itens de menu
 	contentTop := 12
-	contentBot := 230
+	contentBot := winH - 2
 	availH := contentBot - contentTop
-	fillRect(gtx.Ops, R(2, contentTop, 271, availH),
+	fillRect(gtx.Ops, R(2, contentTop, winW-4, availH),
 		color.NRGBA{R: 0x2D, G: 0x32, B: 0x42, A: 0xFF})
 
 	if ui.menuAbout {
-		cs := clip.Rect(R(2, contentTop, 271, availH)).Push(gtx.Ops)
-		ui.menuAboutPanel(gtx, 275, contentTop, availH, R)
+		cs := clip.Rect(R(2, contentTop, winW-4, availH)).Push(gtx.Ops)
+		ui.menuAboutPanel(gtx, winW, contentTop, availH, R)
 		cs.Pop()
+		ui.menuResizeGrip(gtx, winW, winH, R)
 		return
 	}
 
@@ -247,14 +262,14 @@ func (ui *uiState) layoutMenu(gtx layout.Context) {
 		}
 	}
 
-	ui.menuWheel(gtx, R(2, contentTop, 271, availH), maxScroll)
+	ui.menuWheel(gtx, R(2, contentTop, winW-4, availH), maxScroll)
 
-	cs := clip.Rect(R(2, contentTop, 271, availH)).Push(gtx.Ops)
+	cs := clip.Rect(R(2, contentTop, winW-4, availH)).Push(gtx.Ops)
 	y := contentTop - ui.menuScroll
 	bi := 0
-	rowRight := 271
+	rowRight := winW - 4
 	if needBar {
-		rowRight = 258
+		rowRight = winW - 17
 	}
 	for _, row := range rows {
 		h := menuRowH
@@ -269,7 +284,51 @@ func (ui *uiState) layoutMenu(gtx layout.Context) {
 	cs.Pop()
 
 	if needBar {
-		ui.menuScrollbar(gtx, 275, contentTop, availH, totalH, maxScroll, R)
+		ui.menuScrollbar(gtx, winW, contentTop, availH, totalH, maxScroll, R)
+	}
+	ui.menuResizeGrip(gtx, winW, winH, R)
+}
+
+// menuResizeGrip desenha o grip diagonal e registra o drag de resize
+// da janela (canto inferior direito, como na playlist).
+func (ui *uiState) menuResizeGrip(gtx layout.Context, winW, winH int,
+	R func(int, int, int, int) image.Rectangle) {
+	for i := 0; i < 3; i++ {
+		p := clip.Path{}
+		p.Begin(gtx.Ops)
+		p.MoveTo(f32.Pt(float32(winW-15+i*4), float32(winH-3)))
+		p.LineTo(f32.Pt(float32(winW-3), float32(winH-15+i*4)))
+		paint.FillShape(gtx.Ops, colMenuThumb,
+			clip.Stroke{Path: p.End(), Width: 1}.Op())
+	}
+	r := R(winW-18, winH-16, 18, 14)
+	if r.Empty() {
+		return
+	}
+	cs := clip.Rect(r).Push(gtx.Ops)
+	event.Op(gtx.Ops, &ui.menuResTag)
+	cs.Pop()
+	for {
+		ev, ok := gtx.Event(pointer.Filter{
+			Target: &ui.menuResTag,
+			Kinds:  pointer.Press,
+		})
+		if !ok {
+			break
+		}
+		e, ok := ev.(pointer.Event)
+		if !ok {
+			continue
+		}
+		if e.Kind == pointer.Press && e.Buttons == pointer.ButtonPrimary {
+			sc := ui.menuScale
+			if sc < 1 {
+				sc = 1
+			}
+			go func() {
+				wmResizeDrag("Menu", winW*sc, winH*sc, 220*sc, 140*sc)
+			}()
+		}
 	}
 }
 
@@ -376,6 +435,8 @@ func (ui *uiState) menuRows() []mrow {
 			}
 		}
 	}
+	rows = append(rows, mrow{label: language.T("menu.store"),
+		act: func() { openURL(storeURL()) }})
 	rows = append(rows, mrow{label: language.T("menu.about"),
 		act: func() { ui.menuAbout = true }})
 	rows = append(rows, mrow{label: language.T("about.close"),

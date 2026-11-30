@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -239,6 +240,7 @@ type uiState struct {
 	menuBarGrab   float32
 	menuWheelTag  event.Tag
 	menuBarTag    event.Tag
+	menuResTag    event.Tag
 	updPhase      int // 0=idle, 1=update lists ativo, 3=fade-out
 	updT0         time.Time
 	confirmBtns   [2]uibtn
@@ -355,6 +357,32 @@ func savePLShade(on bool) {
 		v = "1\n"
 	}
 	_ = os.WriteFile(p, []byte(v), 0o644)
+}
+
+// openURL abre um link no navegador padrão do sistema.
+func openURL(u string) {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", u)
+	case "darwin":
+		cmd = exec.Command("open", u)
+	default:
+		cmd = exec.Command("xdg-open", u)
+	}
+	_ = cmd.Start()
+}
+
+// storeURL devolve o link da loja do app. O endereço muda periodicamente,
+// então fica em configs/store.txt (editável sem rebuild); o fallback é o
+// domínio atual.
+func storeURL() string {
+	if b, err := os.ReadFile(configPath("store.txt")); err == nil {
+		if s := strings.TrimSpace(string(b)); s != "" {
+			return s
+		}
+	}
+	return "https://studioiconplace.com/sfrega"
 }
 
 // loadEQShade lê se a janela EQ deve abrir em modo shade.

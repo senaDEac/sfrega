@@ -181,6 +181,22 @@ func (pl *plw) plShadeBar(gtx layout.Context, winW int, R func(int, int, int, in
 			color.NRGBA{R: 0x00, G: 0xFF, B: 0x00, A: 0xFF}, image.Pt(22, 4))
 	}
 
+	// área de move exclui a zona de resize (winW-60..winW-33).
+	// Registrada ANTES dos botões p/ que os uibtn vencam o hit-test.
+	dragArea(gtx, R(0, 0, winW-61, 18))
+	dragArea(gtx, R(winW-32, 0, 1, 18))
+	if pl.key == "rd" {
+		// Radio: duplo-clique p/ alternar só na parte esquerda
+		// (decoração + "Radio"); o resto da barra só arrasta.
+		// A fatia esquerda é registrada por último p/ vencer no hit-test.
+		dragAreaX11(gtx, R(0, 0, winW-61, 18), nil, &pl.shadePL)
+		dragAreaX11(gtx, R(winW-32, 0, 1, 18), nil, &pl.shadePL)
+		dragAreaX11(gtx, R(0, 0, 48, 18), &pl.shadePL, pl.shadePLTag2)
+	} else {
+		dragAreaX11(gtx, R(0, 0, winW-61, 18), &pl.shadePL, &pl.shadePL)
+		dragAreaX11(gtx, R(winW-32, 0, 1, 18), &pl.shadePL, &pl.shadePL)
+	}
+
 	// caixa do nome da música: capa esq. + meio elástico + capa dir.
 	// sprites PLEDIT: (73,43-77,55), (72,58-96,71), (120,42-129,55)
 	bx0, bx1, by, bh := 74, winW-40, 2, 14
@@ -215,7 +231,8 @@ func (pl *plw) plShadeBar(gtx layout.Context, winW int, R func(int, int, int, in
 		// preta; o glifo espelhado à esquerda dela rola a faixa
 		if pl.key == "rd" {
 			favs := loadRadioPls()["Favoritos"]
-			const cell = 16
+			// célula 24px: arte 14px + borda verde (5px/side) + 5px p/ vizinho
+			const cell = 24
 			stripX0, stripX1 := bx0+5, bx1-11 // 1º ícone a 1px da borda esq.
 			visW := stripX1 - stripX0
 			maxOff := len(favs)*cell - visW
@@ -269,8 +286,36 @@ func (pl *plw) plShadeBar(gtx layout.Context, winW int, R func(int, int, int, in
 				if i == 1 {
 					b2 = &pl.favMiniR2
 				}
-				b2.dragFn = func(dx, dy float32) {}
-				if pl.ui.button(gtx, b2, br2, face(br2)) {
+				if i == 1 {
+					// última seta: arrastar redimensiona a largura;
+					// clique simples (sem drag) rola os ícones
+					b2.dragFn = func(dx, dy float32) {
+						if !pl.favR2Arm {
+							return
+						}
+						pl.favR2Arm = false
+						scale := pl.plScale
+						if scale < 1 {
+							scale = 1
+						}
+						w0, h0 := winW*scale, pl.shadePL.px
+						if h0 <= 0 {
+							h0 = 18 * scale
+						}
+						go func() {
+							wmResizeWDrag(pl.name, w0, h0, 200*scale)
+							time.Sleep(150 * time.Millisecond)
+							pl.savePLWidth()
+						}()
+					}
+				} else {
+					b2.dragFn = func(dx, dy float32) {}
+				}
+				clk2 := pl.ui.button(gtx, b2, br2, face(br2))
+				if i == 1 && !b2.down {
+					pl.favR2Arm = true
+				}
+				if clk2 {
 					pl.favMiniScroll -= cell
 					if pl.favMiniScroll < 0 {
 						pl.favMiniScroll = 0
@@ -278,6 +323,29 @@ func (pl *plw) plShadeBar(gtx layout.Context, winW int, R func(int, int, int, in
 				}
 			}
 			// ícones clipados ao interior da caixa preta
+			for len(pl.favMiniBtns) < len(favs) {
+				pl.favMiniBtns = append(pl.favMiniBtns, uibtn{})
+			}
+			streamTitle := pl.ui.p.StreamTitle()
+			// arrastar (clique+segurar e mover na horizontal) reordena os
+			// favoritos: o ícone segue o ponteiro e troca de lugar ao
+			// cruzar a metade da célula vizinha
+			favDrag := func(dx, dy float32, i int, b *uibtn) {
+				if !b.lastBtns.Contain(pointer.ButtonPrimary) ||
+					b.lastBtns.Contain(pointer.ButtonSecondary) {
+					return
+				}
+				if !pl.favMiniDragOn {
+					pl.favMiniDragOn = true
+					pl.favMiniDragI = i
+					pl.favMiniDragB = i
+					pl.favMiniDragDX = 0
+				}
+				pl.favMiniDragDX += dx
+				if pl.win != nil {
+					pl.win.Invalidate()
+				}
+			}
 			ics := clip.Rect(image.Rect(bx0+5, by, bx1-10, by+bh)).Push(gtx.Ops)
 			x := stripX0 - pl.favMiniScroll
 			for i := range favs {
@@ -285,8 +353,40 @@ func (pl *plw) plShadeBar(gtx layout.Context, winW int, R func(int, int, int, in
 					break
 				}
 				if x+cell > stripX0 {
+					// durante o arrasto o ícone segue o ponteiro (offset
+					// sub-célula), clampado dentro da faixa visível
+					dx := 0
+					if pl.favMiniDragOn && i == pl.favMiniDragI {
+						dx = int(pl.favMiniDragDX)
+						if min := stripX0 - x; dx < min {
+							dx = min
+						}
+						if max := stripX1 - cell - x; dx > max {
+							dx = max
+						}
+					}
 					st := radioStation{Icon: favs[i].Icon, Name: favs[i].Name}
-					ir := image.Rect(x+1, by+1, x+15, by+15)
+					ir := image.Rect(x+1+dx, by+1, x+15+dx, by+15)
+					playing := streamTitle != "" && favs[i].Name == streamTitle
+					var br image.Rectangle
+					green := color.NRGBA{R: 0x30, G: 0xD0, B: 0x40, A: 0xFF}
+					if playing {
+						// fundo + borda verdes a 5px da arte, clipados à faixa
+						br = ir.Inset(-5)
+						if br.Min.X < bx0+5 {
+							br.Min.X = bx0 + 5
+						}
+						if br.Min.Y < by {
+							br.Min.Y = by
+						}
+						if br.Max.X > bx1-10 {
+							br.Max.X = bx1 - 10
+						}
+						if br.Max.Y > by+bh {
+							br.Max.Y = by + bh
+						}
+						fillRect(gtx.Ops, br.Inset(1), green)
+					}
 					if img := radioIcon(st); img != nil {
 						blit(gtx, img, ir)
 					} else {
@@ -297,18 +397,86 @@ func (pl *plw) plShadeBar(gtx layout.Context, winW int, R func(int, int, int, in
 								image.Pt(ir.Min.X+5, ir.Min.Y+4))
 						}
 					}
+					if playing {
+						spec := clip.UniformRRect(br, 4).Path(gtx.Ops)
+						paint.FillShape(gtx.Ops, green,
+							clip.Stroke{Path: spec, Width: 1}.Op())
+					}
+					// duplo-clique toca a estação
+					cb := image.Rect(x+dx, by+1, x+cell+dx, by+15)
+					if cb.Min.X < stripX0 {
+						cb.Min.X = stripX0
+					}
+					if cb.Max.X > stripX1 {
+						cb.Max.X = stripX1
+					}
+					b := &pl.favMiniBtns[i]
+					b.dragFn = func(ddx, ddy float32) { favDrag(ddx, ddy, i, b) }
+					clk := pl.ui.button(gtx, b, cb, func(gtx layout.Context, down bool) {
+						if down {
+							fillRect(gtx.Ops, image.Rect(0, 0, cb.Dx(), cb.Dy()),
+								color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0x14})
+						}
+					})
+					if clk {
+						now := time.Now()
+						if now.Sub(b.lastClick) < 500*time.Millisecond {
+							b.lastClick = time.Time{}
+							pl.ui.playRadioEntry(favs[i])
+						} else {
+							b.lastClick = now
+						}
+					}
 				}
 				x += cell
 			}
 			ics.Pop()
+			// aplica a reordenação pendente do arrasto: o offset acumulado
+			// vira troca de células quando cruza a metade de uma vizinha
+			if pl.favMiniDragOn && pl.favMiniDragI >= 0 && pl.favMiniDragI < len(favs) {
+				d := pl.favMiniDragDX
+				steps := 0
+				if d >= 0 {
+					steps = int((d + cell/2) / cell)
+				} else {
+					steps = -int((-d + cell/2) / cell)
+				}
+				if max := len(favs) - 1 - pl.favMiniDragI; steps > max {
+					steps = max
+				}
+				if min := -pl.favMiniDragI; steps < min {
+					steps = min
+				}
+				if steps != 0 {
+					a := pl.favMiniDragI
+					n := a + steps
+					e := favs[a]
+					if a < n {
+						copy(favs[a:n], favs[a+1:n+1])
+					} else {
+						copy(favs[n+1:a+1], favs[n:a])
+					}
+					favs[n] = e
+					pl.favMiniDragI = n
+					pl.favMiniDragDX -= float32(steps) * cell
+					saveRadioPls()
+				}
+			}
+			// soltou o botão: encerra o arrasto (o clique foi suprimido
+			// pelo moved do uibtn, então não dispara play). Se a lista
+			// encolheu e o slot saiu da faixa, o released nunca chega —
+			// limpa o estado para não travar o próximo arrasto.
+			if pl.favMiniDragOn &&
+				(pl.favMiniDragB >= len(favs) ||
+					(pl.favMiniDragB < len(pl.favMiniBtns) &&
+						pl.favMiniBtns[pl.favMiniDragB].released)) {
+				pl.favMiniDragOn = false
+				pl.favMiniDragDX = 0
+				pl.favMiniDragI = -1
+			}
 		}
 	}
 
-	// área de move exclui a zona de resize (winW-60..winW-33)
-	dragArea(gtx, R(0, 0, winW-61, 18))
-	dragArea(gtx, R(winW-32, 0, 1, 18))
-	dragAreaX11(gtx, R(0, 0, winW-61, 18), &pl.shadePL, &pl.shadePL)
-	dragAreaX11(gtx, R(winW-32, 0, 1, 18), &pl.shadePL, &pl.shadePL)
 	if pl.key != "rd" { // Radio: o lugar do minimizar virou seta de scroll
 		if pl.ui.spriteBtn(gtx, &pl.btnPLMin, "TITLEBAR", R(winW-31, 4, 9, 9), R(9, 0, 9, 9), R(9, 9, 9, 9)) {
 			minimizeWindow(pl.window())
@@ -336,16 +504,21 @@ func (pl *plw) plShadeBar(gtx layout.Context, winW int, R func(int, int, int, in
 func (pl *plw) plShadeResize(gtx layout.Context, winW int) {
 	// cobre a última decoração do campo do nome (capa+triângulo) e ~10px
 	// à esquerda dela, até perto dos botões
-	r := image.Rect(winW-60, 3, winW-33, 15)
-	clipStack := clip.Rect(r).Push(gtx.Ops)
-	event.Op(gtx.Ops, &plShadeResTag)
-	clipStack.Pop()
+	var zones []image.Rectangle
 	if pl.key == "rd" {
-		// a seta no lugar do minimizar também redimensiona a largura
-		r2 := image.Rect(winW-33, 1, winW-23, 15)
-		cs2 := clip.Rect(r2).Push(gtx.Ops)
+		// Radio: as setas de scroll ficam fora do resize — a última
+		// seta redimensiona via dragFn do próprio botão
+		zones = []image.Rectangle{
+			image.Rect(winW-53, 3, winW-50, 15), // fresta antes da seta do meio
+			image.Rect(winW-40, 3, winW-33, 15), // vão entre as setas
+		}
+	} else {
+		zones = []image.Rectangle{image.Rect(winW-60, 3, winW-33, 15)}
+	}
+	for _, r := range zones {
+		clipStack := clip.Rect(r).Push(gtx.Ops)
 		event.Op(gtx.Ops, &plShadeResTag)
-		cs2.Pop()
+		clipStack.Pop()
 	}
 	for {
 		ev, ok := gtx.Event(pointer.Filter{

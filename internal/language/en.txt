@@ -5,6 +5,7 @@ menu.ontop=Always on top
 menu.update_lists=Update lists
 menu.config=Config
 menu.about=About
+menu.store=Store
 menu.counters=Counters
 menu.counters.reset_shuffle=Reset shuffle counters
 menu.counters.reset_plays=Reset play counts

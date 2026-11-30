@@ -33,10 +33,10 @@ fetch() { # target url dir-in-archive tool...
 }
 
 all() {
-	# linux x86_64 — johnvansickle static
+	# linux x86_64 — BtbN (johnvansickle crasha no getaddrinfo estático)
 	fetch linux-amd64 \
-		"https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz" \
-		"" ffmpeg ffprobe
+		"https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz" \
+		"ffmpeg-master-latest-linux64-gpl/bin" ffmpeg ffprobe
 	# linux aarch64
 	fetch linux-arm64 \
 		"https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-arm64-static.tar.xz" \
@@ -63,7 +63,7 @@ all() {
 if [ $# -eq 0 ]; then all; else
 	for t in "$@"; do
 		case "$t" in
-			linux-amd64) fetch linux-amd64 "https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz" "" ffmpeg ffprobe ;;
+			linux-amd64) fetch linux-amd64 "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz" "ffmpeg-master-latest-linux64-gpl/bin" ffmpeg ffprobe ;;
 			linux-arm64) fetch linux-arm64 "https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-arm64-static.tar.xz" "" ffmpeg ffprobe ;;
 			linux-armhf) fetch linux-armhf "https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-armhf-static.tar.xz" "" ffmpeg ffprobe ;;
 			windows-amd64) fetch windows-amd64 "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" "" ffmpeg.exe ffprobe.exe ;;
