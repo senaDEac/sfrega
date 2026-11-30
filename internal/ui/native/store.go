@@ -142,7 +142,13 @@ func (ui *uiState) storeRows() []mrow {
 	defer ui.mu.Unlock()
 	var rows []mrow
 	cur := ui.storeCur
-	rows = append(rows, mrow{label: language.T("store.back"),
+	reload := func() { ui.openStore(cur) }
+	voltar := &mrow{icon: "GENEX", iconSrc: image.Rect(0, 0, 46, 14), iconTxt: "voltar"}
+	rows = append(rows, mrow{label: language.T("store.back"), top: true,
+		icon: "GENEX", iconSrc: image.Rect(0, 0, 46, 14), iconTxt: "Menu",
+		extras: []*mrow{voltar,
+			{icon: "GENEX", iconSrc: image.Rect(0, 0, 56, 14),
+				iconTxt: "Recarregar", act: reload}},
 		act: func() {
 			ui.mu.Lock()
 			ui.menuStore = false
@@ -155,8 +161,6 @@ func (ui *uiState) storeRows() []mrow {
 	if ui.storeErr != "" {
 		return append(rows, mrow{label: "Erro: " + ui.storeErr})
 	}
-	rows = append(rows, mrow{label: language.T("store.reload"),
-		act: func() { ui.openStore(cur) }})
 	if len(ui.storeList) == 0 {
 		rows = append(rows, mrow{label: "(vazio)"})
 		return rows
@@ -190,14 +194,19 @@ func (ui *uiState) storeRows() []mrow {
 		if e.dir {
 			kind = 2
 		}
+		act := func() {
+			if e.dir {
+				ui.openStore(e.url)
+			} else {
+				openURL(e.url)
+			}
+		}
+		if e.name == ".." {
+			voltar.act = act
+			continue
+		}
 		rows = append(rows, mrow{label: lbl, kind: kind,
-			act: func() {
-				if e.dir {
-					ui.openStore(e.url)
-				} else {
-					openURL(e.url)
-				}
-			}})
+			act: act})
 	}
 	return rows
 }

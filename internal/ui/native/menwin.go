@@ -82,6 +82,11 @@ type mrow struct {
 	sep     bool
 	checked bool
 	hot     bool // linha com feedback de "atualizando" (fundo vermelho)
+	top     bool // navegação da loja: desenhada acima do grid de fotos
+	icon    string
+	iconSrc image.Rectangle // sprite no lugar do label (ex.: voltar da loja)
+	iconTxt string          // texto desenhado sobre o sprite (fonte TEXT.png)
+	extras  []*mrow         // botões extras no fim da linha (mesmas características)
 	act     func()
 }
 
@@ -266,11 +271,15 @@ func (ui *uiState) layoutMenu(gtx layout.Context) {
 		thumbs = ui.storeImages()
 	}
 	rowsH := 0
+	topH := 0
 	for _, r := range rows {
+		h := menuRowH
 		if r.sep {
-			rowsH += menuSepH
-		} else {
-			rowsH += menuRowH
+			h = menuSepH
+		}
+		rowsH += h
+		if r.top {
+			topH += h
 		}
 	}
 	// fileiras de texto à direita menos a margem do grid (cell 52px)
@@ -339,24 +348,43 @@ func (ui *uiState) layoutMenu(gtx layout.Context) {
 		ui.menuDragScroll(gtx, R(2, contentTop, winW-4, availH), maxScroll)
 	}
 
-	cs := clip.Rect(R(2, contentTop, winW-4, availH)).Push(gtx.Ops)
-	y := contentTop - int(ui.menuScroll)
 	bi := 0
+	// linhas "top" (botões de navegação da loja) ficam fixas no topo,
+	// fora do scroll; grade e demais entradas rolam na área restante
+	y := contentTop
+	csTop := clip.Rect(R(2, contentTop, winW-4, topH)).Push(gtx.Ops)
+	for _, row := range rows {
+		if !row.top {
+			continue
+		}
+		h := menuRowH
+		if row.sep {
+			h = menuSepH
+		}
+		ui.menuDrawRow(gtx, row, &bi, y, rowRight, R)
+		y += h
+	}
+	csTop.Pop()
+	y = contentTop + topH - int(ui.menuScroll)
+	csBot := clip.Rect(R(2, contentTop+topH, winW-4, availH-topH)).Push(gtx.Ops)
 	if gridH > 0 {
 		ui.storeThumbGrid(gtx, R(4, y, rowRight-8, gridH-2), thumbs, maxScroll, R)
 		y += gridH
 	}
 	for _, row := range rows {
+		if row.top {
+			continue
+		}
 		h := menuRowH
 		if row.sep {
 			h = menuSepH
 		}
-		if y+h > contentTop && y < contentBot {
+		if y+h > contentTop+topH && y < contentBot {
 			ui.menuDrawRow(gtx, row, &bi, y, rowRight, R)
 		}
 		y += h
 	}
-	cs.Pop()
+	csBot.Pop()
 
 	if needBar {
 		ui.menuScrollbar(gtx, winW, contentTop, availH, totalH, maxScroll, R)
@@ -551,14 +579,18 @@ func (ui *uiState) menuDrawRow(gtx layout.Context, row mrow, bi *int, y, rowRigh
 	if row.hot {
 		hotA = ui.updAlpha()
 	}
-	clicked := ui.button(gtx, b, R(rx, y, rw, rh), func(gtx layout.Context, down bool) {
+	mainW := rw
+	for _, ex := range row.extras {
+		mainW -= ex.iconSrc.Dx() + 8
+	}
+	clicked := ui.button(gtx, b, R(rx, y, mainW, rh), func(gtx layout.Context, down bool) {
 		tx := colMenuHiText
 		if hotA > 0 {
 			c := colMenuUpd
 			c.A = uint8(255 * hotA)
-			fillRect(gtx.Ops, R(0, 0, rw, rh), c)
+			fillRect(gtx.Ops, R(0, 0, mainW, rh), c)
 		} else if down || b.over {
-			fillRect(gtx.Ops, R(0, 0, rw, rh), colMenuHover)
+			fillRect(gtx.Ops, R(0, 0, mainW, rh), colMenuHover)
 		}
 		if row.kind == 1 {
 			ui.mu.Lock()
@@ -570,15 +602,69 @@ func (ui *uiState) menuDrawRow(gtx layout.Context, row mrow, bi *int, y, rowRigh
 		} else if row.checked {
 			menuCheck(gtx, 10, rh/2, tx)
 		}
-		ui.textAt(gtx, ui.fontMenu, unit.Sp(10), row.label, tx,
-			image.Pt(20+row.indent*16, 2))
+		drewIcon := false
+		if row.icon != "" {
+			x := 20 + row.indent*16
+			dst := image.Rect(x, 1, x+row.iconSrc.Dx(), 1+row.iconSrc.Dy())
+			drewIcon = ui.menuIconBtn(gtx, row.icon, row.iconSrc, row.iconTxt, dst)
+		}
+		if !drewIcon {
+			ui.textAt(gtx, ui.fontMenu, unit.Sp(10), row.label, tx,
+				image.Pt(20+row.indent*16, 2))
+		}
 		if row.kind == 2 {
-			menuArrow(gtx, rw-14, rh/2, tx)
+			menuArrow(gtx, mainW-14, rh/2, tx)
 		}
 	})
 	if clicked {
 		row.act()
 	}
+	if len(row.extras) > 0 && !row.sep {
+		bx := rx + mainW + 8
+		for _, ex := range row.extras {
+			if *bi >= len(ui.menuBtns) {
+				break
+			}
+			eb := &ui.menuBtns[*bi]
+			(*bi)++
+			ew := ex.iconSrc.Dx()
+			exPtr := ex
+			eclicked := ui.button(gtx, eb, R(bx, y, ew, rh),
+				func(gtx layout.Context, down bool) {
+					if down || eb.over {
+						fillRect(gtx.Ops, R(0, 0, ew, rh), colMenuHover)
+					}
+					ui.menuIconBtn(gtx, exPtr.icon, exPtr.iconSrc, exPtr.iconTxt,
+						image.Rect(0, 1, ew, 1+exPtr.iconSrc.Dy()))
+				})
+			if eclicked && exPtr.act != nil {
+				exPtr.act()
+			}
+			bx += ew + 8
+		}
+	}
+}
+
+// menuIconBtn pinta um botão-ícone: fundo na cor do pixel (20,20) do
+// sprite, o recorte (1,16)-(46,29) por cima e o texto do atlas TEXT.png
+// centralizado. Sem iconTxt, desenha apenas o sprite iconSrc.
+func (ui *uiState) menuIconBtn(gtx layout.Context, icon string, src image.Rectangle,
+	txt string, dst image.Rectangle) bool {
+	if txt != "" {
+		if p := ui.skin.Load().Spr(icon, image.Rect(20, 20, 21, 21)); p != nil {
+			r, g, b, a := p.RGBAAt(0, 0).RGBA()
+			fillRect(gtx.Ops, dst,
+				color.NRGBA{R: uint8(r >> 8), G: uint8(g >> 8), B: uint8(b >> 8), A: uint8(a >> 8)})
+		}
+		ui.sprFit(gtx, icon, image.Rect(1, 16, 46, 29), dst)
+		ui.textGlyphs(gtx, txt, dst)
+		return true
+	}
+	if ui.skin.Load().Spr(icon, src) == nil {
+		return false
+	}
+	ui.sprFit(gtx, icon, src, dst)
+	return true
 }
 
 // startUpdateLists dispara o re-scan das listas com feedback visual:
@@ -767,12 +853,6 @@ func (ui *uiState) storeThumbGrid(gtx layout.Context, area image.Rectangle,
 			break
 		}
 		fillRect(gtx.Ops, cell, colMenuBg)
-		// borda amarela da célula (box() preencheria a célula inteira)
-		yellow := color.NRGBA{R: 0xFF, G: 0xFF, B: 0x00, A: 0xFF}
-		fillRect(gtx.Ops, image.Rect(cell.Min.X, cell.Min.Y, cell.Max.X, cell.Min.Y+1), yellow)
-		fillRect(gtx.Ops, image.Rect(cell.Min.X, cell.Max.Y-1, cell.Max.X, cell.Max.Y), yellow)
-		fillRect(gtx.Ops, image.Rect(cell.Min.X, cell.Min.Y, cell.Min.X+1, cell.Max.Y), yellow)
-		fillRect(gtx.Ops, image.Rect(cell.Max.X-1, cell.Min.Y, cell.Max.X, cell.Max.Y), yellow)
 		imgArea := image.Rect(cx+22, cy+2, cx+170, cy+150)
 		img := ui.storeThumb(en.url)
 		cached, _ := storeImgCache.Load(en.url)
@@ -793,12 +873,6 @@ func (ui *uiState) storeThumbGrid(gtx layout.Context, area image.Rectangle,
 			wb := dst.Inset(-1)
 			op := paint.PushOpacity(gtx.Ops, alpha)
 			fillRect(gtx.Ops, wb, color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF})
-			// borda vermelha rente à caixa branca
-			red := color.NRGBA{R: 0xFF, G: 0x00, B: 0x00, A: 0xFF}
-			fillRect(gtx.Ops, image.Rect(wb.Min.X, wb.Min.Y, wb.Max.X, wb.Min.Y+1), red)
-			fillRect(gtx.Ops, image.Rect(wb.Min.X, wb.Max.Y-1, wb.Max.X, wb.Max.Y), red)
-			fillRect(gtx.Ops, image.Rect(wb.Min.X, wb.Min.Y, wb.Min.X+1, wb.Max.Y), red)
-			fillRect(gtx.Ops, image.Rect(wb.Max.X-1, wb.Min.Y, wb.Max.X, wb.Max.Y), red)
 			blit(gtx, img, dst)
 			op.Pop()
 		} else if !failed {
@@ -844,6 +918,54 @@ func (ui *uiState) storeThumbGrid(gtx layout.Context, area image.Rectangle,
 				ui.downloadSkin(en)
 			}
 		}
+	}
+}
+
+// textGlyphCache guarda os glifos A-Z do TEXT.png já com o fundo
+// preto tornado transparente (chave = rune maiúsculo).
+var textGlyphCache sync.Map // rune -> *image.RGBA
+
+// textGlyph devolve o glifo do atlas TEXT.png (células 5x6 em y0-5,
+// A-Z a partir de x=0). Só pixels verdes ficam opacos.
+func (ui *uiState) textGlyph(ch rune) *image.RGBA {
+	if ch >= 'a' && ch <= 'z' {
+		ch -= 'a' - 'A'
+	}
+	if ch < 'A' || ch > 'Z' {
+		return nil
+	}
+	if v, ok := textGlyphCache.Load(ch); ok {
+		return v.(*image.RGBA)
+	}
+	x0 := int(ch-'A') * 5
+	src := ui.skin.Load().Spr("TEXT", image.Rect(x0, 0, x0+5, 6))
+	if src == nil {
+		return nil
+	}
+	out := image.NewRGBA(image.Rect(0, 0, 5, 6))
+	for y := 0; y < 6; y++ {
+		for x := 0; x < 5; x++ {
+			p := src.RGBAAt(x, y)
+			if p.G > 150 && p.R < 100 {
+				out.Set(x, y, color.NRGBA{R: 0x30, G: 0xE0, B: 0x30, A: 0xFF})
+			}
+		}
+	}
+	textGlyphCache.Store(ch, out)
+	return out
+}
+
+// textGlyphs desenha s centralizado em dst com os glifos do TEXT.png
+// (5px de avanço por caractere).
+func (ui *uiState) textGlyphs(gtx layout.Context, s string, dst image.Rectangle) {
+	w := len(s)*5 - 1
+	x := dst.Min.X + (dst.Dx()-w)/2
+	y := dst.Min.Y + (dst.Dy()-6)/2
+	for _, r := range s {
+		if g := ui.textGlyph(r); g != nil {
+			blit(gtx, g, image.Rect(x, y, x+5, y+6))
+		}
+		x += 5
 	}
 }
 
