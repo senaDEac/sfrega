@@ -121,108 +121,111 @@ func (ui *uiState) shadeBar(gtx layout.Context, r image.Rectangle) {
 		}
 	}
 
-	if ui.shadeLupaOn {
-		// a lupa cobre next/eject/spectrum/volume/EQ-PL/size/close —
-		// desenhá-los por baixo faria os cliques dispararem em dobro.
-		ui.shadeLupa(gtx)
-	} else {
-		// ---- next + eject ----
-		if ui.spriteBtn(gtx, &ui.btnNext, "CBUTTONS", R(116, 3, 12, 12),
-			R(92, 0, 22, 18), R(92, 18, 22, 18)) {
-			ui.p.Next()
-			ui.p.Play()
-		}
-		if ui.spriteBtn(gtx, &ui.btnEject, "CBUTTONS", R(135, 3, 12, 12),
-			R(114, 0, 22, 16), R(114, 16, 22, 16)) {
-			ui.eject()
-		}
+	// a barra é sempre desenhada; a lupa (só o PL) cobre o botão
+	// pequeno equivalente — desenhado por último, sem duplicar clique.
+	// ---- next + eject ----
+	if ui.spriteBtn(gtx, &ui.btnNext, "CBUTTONS", R(116, 3, 12, 12),
+		R(92, 0, 22, 18), R(92, 18, 22, 18)) {
+		ui.p.Next()
+		ui.p.Play()
+	}
+	if ui.spriteBtn(gtx, &ui.btnEject, "CBUTTONS", R(135, 3, 12, 12),
+		R(114, 0, 22, 16), R(114, 16, 22, 16)) && !ui.shadeLupaOn {
+		ui.eject()
+	}
 
-		// ---- VU spectrum: do fim do eject (+2px) até o volume ----
-		if !ui.ovlFrozen() {
-			ui.spectrumDraw(gtx, R(149, 1, 36, 16))
+	// ---- VU spectrum: do fim do eject (+2px) até o volume ----
+	if !ui.ovlFrozen() {
+		ui.spectrumDraw(gtx, R(149, 1, 36, 16))
+	}
+
+	// ---- fundo da caixa de tempo: cor do pixel MAIN(25,35) = preto ----
+	fillRect(gtx.Ops, R(186, 2, 43, 15), color.NRGBA{R: 0, G: 0, B: 0, A: 0xFF})
+
+	// clique na caixa alterna tempo restante ↔ decorrido
+	// (button sempre chamado p/ o over não travar; ação suprimida c/ lupa)
+	if ui.button(gtx, &ui.btnTime, R(186, 2, 43, 15),
+		func(gtx layout.Context, down bool) {}) && !ui.shadeLupaOn {
+		ui.timeRemain = !ui.timeRemain
+	}
+
+	// ---- tempo sobre o sprite (glifos NUMBERS.png) ----
+	if dur := ui.p.Duration(); dur > 0 {
+		var s string
+		if ui.timeRemain {
+			rem := int((dur - ui.p.Position()).Seconds())
+			if rem < 0 {
+				rem = 0
+			}
+			s = fmt.Sprintf("-%d:%02d", rem/60, rem%60)
+		} else {
+			el := int(ui.p.Position().Seconds())
+			if el < 0 {
+				el = 0
+			}
+			s = fmt.Sprintf("%d:%02d", el/60, el%60)
 		}
-
-		// ---- fundo da caixa de tempo: cor do pixel MAIN(25,35) = preto ----
-		fillRect(gtx.Ops, R(186, 2, 43, 15), color.NRGBA{R: 0, G: 0, B: 0, A: 0xFF})
-
-		// clique na caixa alterna tempo restante ↔ decorrido
-		// (desligado com a lupa aberta — a fileira de botões cobre a área)
-		if !ui.shadeLupaOn && ui.button(gtx, &ui.btnTime, R(186, 2, 43, 15),
-			func(gtx layout.Context, down bool) {}) {
-			ui.timeRemain = !ui.timeRemain
-		}
-
-		// ---- tempo sobre o sprite (glifos NUMBERS.png) ----
-		if dur := ui.p.Duration(); dur > 0 {
-			var s string
-			if ui.timeRemain {
-				rem := int((dur - ui.p.Position()).Seconds())
-				if rem < 0 {
-					rem = 0
-				}
-				s = fmt.Sprintf("-%d:%02d", rem/60, rem%60)
+		w := 0
+		for _, r := range s {
+			if r >= '0' && r <= '9' {
+				w += 8
 			} else {
-				el := int(ui.p.Position().Seconds())
-				if el < 0 {
-					el = 0
-				}
-				s = fmt.Sprintf("%d:%02d", el/60, el%60)
-			}
-			w := 0
-			for _, r := range s {
-				if r >= '0' && r <= '9' {
-					w += 8
-				} else {
-					w += 5
-				}
-			}
-			x := 189 + (38-w)/2 - 5 + 4
-			y := 3
-			green := color.NRGBA{R: 0, G: 0xFF, B: 0, A: 0xFF}
-			for _, r := range s {
-				gw := 5
-				switch {
-				case r >= '0' && r <= '9':
-					gw = 8
-					ui.sprFit(gtx, "NUMBERS", R(int(r-'0')*9, 0, 9, 13),
-						image.Rect(x, y, x+gw, y+13))
-				case r == '-':
-					fillRect(gtx.Ops, image.Rect(x+1, y+6, x+4, y+7), green)
-				case r == ':':
-					fillRect(gtx.Ops, image.Rect(x+2, y+3, x+3, y+5), green)
-					fillRect(gtx.Ops, image.Rect(x+2, y+8, x+3, y+10), green)
-				}
-				x += gw
+				w += 5
 			}
 		}
-
-		// ---- PL ----
-		ui.eqplBtn(gtx, &ui.btnPL, "SHUFREP", R(232, 4, 12, 10), ui.plMain.plOpen,
-			R(23, 62, 23, 11), R(69, 61, 23, 11), R(23, 73, 23, 11), R(69, 72, 23, 11),
-			func() { ui.plMain.toggle() })
-
-		// ---- 2x/1x — desligado no Android ----
-		if ui.spriteBtn(gtx, &ui.btnSize, "TITLEBAR", R(247, 3, 12, 12),
-			R(0, 18, 9, 9), R(9, 18, 9, 9)) && !androidUI() {
-			h := unit.Dp(107)
-			if ui.shadeMain.on {
-				h = unit.Dp(18)
+		x := 189 + (38-w)/2 - 5 + 4
+		y := 3
+		green := color.NRGBA{R: 0, G: 0xFF, B: 0, A: 0xFF}
+		for _, r := range s {
+			gw := 5
+			switch {
+			case r >= '0' && r <= '9':
+				gw = 8
+				ui.sprFit(gtx, "NUMBERS", R(int(r-'0')*9, 0, 9, 13),
+					image.Rect(x, y, x+gw, y+13))
+			case r == '-':
+				fillRect(gtx.Ops, image.Rect(x+1, y+6, x+4, y+7), green)
+			case r == ':':
+				fillRect(gtx.Ops, image.Rect(x+2, y+3, x+3, y+5), green)
+				fillRect(gtx.Ops, image.Rect(x+2, y+8, x+3, y+10), green)
 			}
-			toggleWindowScale(&ui.mainScale, ui.winMain, unit.Dp(275), h)
-			saveMainScale(ui.mainScale)
-			wmShadeFull("sfrega", shadePx(ui.mainScale, 107))
-			if ui.shadeMain.on {
-				// janela shade foi redimensionada via X11 fora do Gio:
-				// força o novo tamanho p/ não sobrar área branca
-				wmResize("sfrega", 275*ui.mainScale, shadePx(ui.mainScale, 18))
-			}
+			x += gw
 		}
+	}
 
-		// ---- fechar ----
-		if ui.spriteBtn(gtx, &ui.btnClose, "TITLEBAR", R(261, 3, 12, 12),
-			R(18, 0, 9, 9), R(18, 9, 9, 9)) {
-			ui.winMain.Perform(system.ActionClose)
+	// ---- PL (sempre visível — a lupa é só preview por cima) ----
+	ui.eqplBtn(gtx, &ui.btnPL, "SHUFREP", R(232, 4, 12, 10), ui.plMain.plOpen,
+		R(23, 62, 23, 11), R(69, 61, 23, 11), R(23, 73, 23, 11), R(69, 72, 23, 11),
+		func() {
+			if !ui.shadeLupaOn {
+				ui.plMain.toggle()
+			}
+		})
+
+	// ---- 2x/1x — desligado no Android ----
+	if ui.spriteBtn(gtx, &ui.btnSize, "TITLEBAR", R(247, 3, 12, 12),
+		R(0, 18, 9, 9), R(9, 18, 9, 9)) && !androidUI() && !ui.shadeLupaOn {
+		h := unit.Dp(107)
+		if ui.shadeMain.on {
+			h = unit.Dp(18)
 		}
+		toggleWindowScale(&ui.mainScale, ui.winMain, unit.Dp(275), h)
+		saveMainScale(ui.mainScale)
+		wmShadeFull("sfrega", shadePx(ui.mainScale, 107))
+		if ui.shadeMain.on {
+			// janela shade foi redimensionada via X11 fora do Gio:
+			// força o novo tamanho p/ não sobrar área branca
+			wmResize("sfrega", 275*ui.mainScale, shadePx(ui.mainScale, 18))
+		}
+	}
+
+	// ---- fechar ----
+	if ui.spriteBtn(gtx, &ui.btnClose, "TITLEBAR", R(261, 3, 12, 12),
+		R(18, 0, 9, 9), R(18, 9, 9, 9)) && !ui.shadeLupaOn {
+		ui.winMain.Perform(system.ActionClose)
+	}
+	if ui.shadeLupaOn {
+		ui.shadeLupa(gtx)
 	}
 	if androidUI() {
 		shadeBtnZone(gtx, R(245, 0, 30, 18), &ui.shadeBtns, &ui.tagShadeClose,
@@ -241,10 +244,10 @@ func (ui *uiState) shadeBar(gtx layout.Context, r image.Rectangle) {
 var (
 	// shadeLupaPop: fundo+borda da fileira; shadeLupaRow: área dos 4
 	// botões (qualquer perda de over aqui fecha a lupa); shadeLupaZone:
-	// gatilho — os botões pequenos EQ/PL em x217-243.
+	// gatilho — o botão PL pequeno da barra.
 	shadeLupaPop  = image.Rect(130, 0, 275, 18)
 	shadeLupaRow  = image.Rect(130, 0, 275, 18)
-	shadeLupaZone = image.Rect(214, 0, 247, 18)
+	shadeLupaZone = image.Rect(229, 0, 247, 18)
 	shadeLupaCell = [4]image.Rectangle{
 		image.Rect(131, 0, 167, 18),
 		image.Rect(167, 0, 203, 18),
@@ -281,8 +284,11 @@ func (ui *uiState) shadeHoverPoll(gtx layout.Context) {
 			ui.shadePtr.X >= float32(r.Min.X) && ui.shadePtr.X < float32(r.Max.X) &&
 			ui.shadePtr.Y >= float32(r.Min.Y) && ui.shadePtr.Y < float32(r.Max.Y)
 	}
-	row := in(shadeLupaRow)
-	zone := in(shadeLupaZone)
+	// os botões da barra ficam sempre montados (over não trava) —
+	// posição do tracker + over dos botões cobertos pela fileira
+	row := in(shadeLupaRow) || ui.btnEject.over || ui.btnTime.over ||
+		ui.btnPL.over || ui.btnSize.over || ui.btnClose.over
+	zone := in(shadeLupaZone) || ui.btnPL.over
 	// hold só é segurado pela fileira quando a lupa está aberta —
 	// fechada, a região da fileira é barra normal e não pode travar
 	// a reabertura ao entrar na zona.
@@ -326,7 +332,7 @@ func (ui *uiState) shadeLupa(gtx layout.Context) {
 			if down {
 				src = image.Rect(0, 16, 48, 31)
 			}
-			ui.sprFitAspect(gtx, "GENEX", src, dst)
+			ui.sprFit(gtx, "GENEX", src, dst)
 		}
 		if ui.button(gtx, &ui.shadeLupaBtns[i], cell, face) {
 			fn()

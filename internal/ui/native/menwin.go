@@ -250,6 +250,9 @@ func (ui *uiState) layoutMenu(gtx layout.Context) {
 	// miolo: fundo azul escuro + itens de menu
 	contentTop := 12
 	contentBot := winH - 2
+	if androidUI() {
+		contentBot = winH - 12 // Android: margem inferior p/ nav bar
+	}
 	availH := contentBot - contentTop
 	fillRect(gtx.Ops, R(2, contentTop, winW-4, availH),
 		color.NRGBA{R: 0x2D, G: 0x32, B: 0x42, A: 0xFF})

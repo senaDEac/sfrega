@@ -256,7 +256,7 @@ type uiState struct {
 	menuVelT      time.Time // timestamp da última amostra de velocidade
 	menuFlingV    float32   // velocidade de inércia após soltar (px/s)
 	menuFlingT    time.Time // último frame do fling
-	updPhase      int // 0=idle, 1=update lists ativo, 3=fade-out
+	updPhase      int       // 0=idle, 1=update lists ativo, 3=fade-out
 	updT0         time.Time
 	confirmBtns   [2]uibtn
 	ontopDone     map[string]bool
@@ -1117,11 +1117,14 @@ func (ui *uiState) button(gtx layout.Context, b *uibtn, r image.Rectangle, face 
 		case pointer.Drag:
 			dx, dy := e.Position.X-b.dragPos.X, e.Position.Y-b.dragPos.Y
 			b.dragPos = e.Position
-			if dx != 0 || dy != 0 {
-				b.moved = true
-			}
 			b.dragDX += dx
 			b.dragDY += dy
+			// jitter de toque não pode matar o clique: moved só
+			// quando o deslocamento acumulado passa de ~12px
+			if !b.moved && (b.dragDX > 12 || b.dragDX < -12 ||
+				b.dragDY > 12 || b.dragDY < -12) {
+				b.moved = true
+			}
 			if b.dragFn != nil {
 				b.dragFn(dx, dy)
 			}

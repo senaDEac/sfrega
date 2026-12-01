@@ -144,12 +144,48 @@ s = open(p).read()
 # checkPickReq dentro do runnable de 500ms (antes do reagendamento)
 old = "new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this, 500); } });"
 assert old in s, "ponto do runnable nao achado"
-s = s.replace(old, "checkPickReq(); " + old, 1)
+s = s.replace(old, "checkPickReq(); updateStoragePerm(); " + old, 1)
 # metodos do seletor SAF antes do } final da classe
 methods = '''
 	private void checkPickReq() {
 		java.io.File f = new java.io.File(getFilesDir(), "pickreq.flag");
-		if (f.exists() && f.delete()) launchPicker();
+		if (!f.exists()) return;
+		String mode = "1";
+		try {
+			java.io.FileInputStream fi = new java.io.FileInputStream(f);
+			byte[] b = new byte[(int) f.length()];
+			int n = fi.read(b); fi.close();
+			if (n > 0) mode = new String(b, 0, n).trim();
+		} catch (Throwable ignored) {}
+		if (f.delete()) {
+			if ("3".equals(mode)) launchManageStorage();
+			else if ("2".equals(mode)) launchTreePicker();
+			else launchPicker();
+		}
+	}
+
+	private void updateStoragePerm() {
+		try {
+			String v = "1";
+			if (android.os.Build.VERSION.SDK_INT >= 30 &&
+				!android.os.Environment.isExternalStorageManager()) v = "0";
+			java.io.FileOutputStream fo = new java.io.FileOutputStream(
+				new java.io.File(getFilesDir(), "storageperm.txt"));
+			fo.write(v.getBytes()); fo.close();
+		} catch (Throwable ignored) {}
+	}
+
+	private void launchManageStorage() {
+		try {
+			if (android.os.Build.VERSION.SDK_INT >= 30) {
+				android.content.Intent i = new android.content.Intent(
+					android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
+				i.setData(android.net.Uri.parse("package:" + getPackageName()));
+				startActivity(i);
+			} else {
+				launchTreePicker();
+			}
+		} catch (Throwable t) { t.printStackTrace(); }
 	}
 
 	private void launchPicker() {
@@ -162,40 +198,99 @@ methods = '''
 		} catch (Throwable t) { t.printStackTrace(); }
 	}
 
+	private void launchTreePicker() {
+		try {
+			android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT_TREE);
+			i.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+			startActivityForResult(i, 778);
+		} catch (Throwable t) { t.printStackTrace(); }
+	}
+
+	private static final String[] AUDIO_EXT = {".mp3",".wav",".ogg",".oga",".flac",".m4a",".aac",".opus",".wma",".aif",".aiff",".alac",".mp4",".mka",".ape"};
+
+	private boolean isAudioName(String name) {
+		if (name == null) return false;
+		String l = name.toLowerCase();
+		for (int i = 0; i < AUDIO_EXT.length; i++) if (l.endsWith(AUDIO_EXT[i])) return true;
+		return false;
+	}
+
+	private void collectTree(android.net.Uri tree, String docId, java.util.ArrayList<android.net.Uri> out) {
+		android.database.Cursor c = null;
+		try {
+			android.net.Uri children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId);
+			c = getContentResolver().query(children,
+				new String[]{android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+					android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE,
+					android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME},
+				null, null, null);
+			if (c == null) return;
+			while (c.moveToNext()) {
+				String id = c.getString(0), mime = c.getString(1), dn = c.getString(2);
+				if (android.provider.DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+					collectTree(tree, id, out);
+				} else if ((mime != null && mime.startsWith("audio/")) || isAudioName(dn)) {
+					out.add(android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, id));
+				}
+			}
+		} catch (Throwable ignored) {
+		} finally { if (c != null) c.close(); }
+	}
+
+	private void copyUris(java.util.ArrayList<android.net.Uri> uris) {
+		try {
+			java.io.File dir = new java.io.File(getFilesDir(), "imported");
+			dir.mkdirs();
+			StringBuilder sb = new StringBuilder();
+			for (int i = 0; i < uris.size(); i++) {
+				android.net.Uri u = uris.get(i);
+				java.io.InputStream in = null;
+				try { in = getContentResolver().openInputStream(u); } catch (Throwable ignored) {}
+				if (in == null) continue;
+				String name = u.getLastPathSegment();
+				if (name == null || name.isEmpty()) name = "track";
+				name = name.replaceAll("[^A-Za-z0-9._-]", "_") + "_" + i + "_" + System.currentTimeMillis();
+				java.io.File out = new java.io.File(dir, name);
+				java.io.FileOutputStream fos = new java.io.FileOutputStream(out);
+				byte[] buf = new byte[65536]; int n;
+				while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
+				fos.close(); in.close();
+				sb.append(out.getAbsolutePath()).append("\\n");
+			}
+			java.io.FileOutputStream pf = new java.io.FileOutputStream(new java.io.File(getFilesDir(), "picked.txt"));
+			pf.write(sb.toString().getBytes()); pf.close();
+		} catch (Throwable t) { t.printStackTrace(); }
+	}
+
 	@Override protected void onActivityResult(int req, int res, android.content.Intent data) {
 		super.onActivityResult(req, res, data);
-		if (req != 777 || res != RESULT_OK || data == null) return;
-		new Thread(new Runnable() { public void run() {
+		if (res != RESULT_OK || data == null) return;
+		if (req == 777) {
+			final java.util.ArrayList<android.net.Uri> uris = new java.util.ArrayList<>();
+			if (data.getClipData() != null) {
+				for (int i = 0; i < data.getClipData().getItemCount(); i++)
+					uris.add(data.getClipData().getItemAt(i).getUri());
+			} else if (data.getData() != null) {
+				uris.add(data.getData());
+			}
+			new Thread(new Runnable() { public void run() { copyUris(uris); }}).start();
+			return;
+		}
+		if (req == 778) {
+			final android.net.Uri tree = data.getData();
+			if (tree == null) return;
 			try {
-				java.util.ArrayList<android.net.Uri> uris = new java.util.ArrayList<>();
-				if (data.getClipData() != null) {
-					for (int i = 0; i < data.getClipData().getItemCount(); i++)
-						uris.add(data.getClipData().getItemAt(i).getUri());
-				} else if (data.getData() != null) {
-					uris.add(data.getData());
-				}
-				java.io.File dir = new java.io.File(getFilesDir(), "imported");
-				dir.mkdirs();
-				StringBuilder sb = new StringBuilder();
-				for (int i = 0; i < uris.size(); i++) {
-					android.net.Uri u = uris.get(i);
-					java.io.InputStream in = null;
-					try { in = getContentResolver().openInputStream(u); } catch (Throwable ignored) {}
-					if (in == null) continue;
-					String name = u.getLastPathSegment();
-					if (name == null || name.isEmpty()) name = "track";
-					name = name.replaceAll("[^A-Za-z0-9._-]", "_") + "_" + i + "_" + System.currentTimeMillis();
-					java.io.File out = new java.io.File(dir, name);
-					java.io.FileOutputStream fos = new java.io.FileOutputStream(out);
-					byte[] buf = new byte[65536]; int n;
-					while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
-					fos.close(); in.close();
-					sb.append(out.getAbsolutePath()).append("\\n");
-				}
-				java.io.FileOutputStream pf = new java.io.FileOutputStream(new java.io.File(getFilesDir(), "picked.txt"));
-				pf.write(sb.toString().getBytes()); pf.close();
-			} catch (Throwable t) { t.printStackTrace(); }
-		}}).start();
+				getContentResolver().takePersistableUriPermission(tree,
+					android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+			} catch (Throwable ignored) {}
+			new Thread(new Runnable() { public void run() {
+				try {
+					java.util.ArrayList<android.net.Uri> uris = new java.util.ArrayList<>();
+					collectTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree), uris);
+					copyUris(uris);
+				} catch (Throwable t) { t.printStackTrace(); }
+			}}).start();
+		}
 	}
 }
 '''
@@ -217,6 +312,7 @@ cat > "$WORK/AndroidManifest.xml" <<'MANIFEST'
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>

@@ -1,10 +1,11 @@
 package native
 
 import (
+	"fmt"
 	"image"
 	"image/color"
-	"fmt"
 	"image/draw"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -99,36 +100,125 @@ func pickedPath() string {
 
 var pickPoll atomic.Bool
 
-// waitPicked aguarda picked.txt (gravado pela Activity após o usuário
-// escolher arquivos) e adiciona as faixas à playlist principal.
-func (ui *uiState) waitPicked() {
+// pickedFiles aguarda picked.txt (gravado pela Activity após o usuário
+// escolher arquivos no SAF) e devolve os caminhos copiados p/ imported/.
+func pickedFiles() []string {
 	if !pickPoll.CompareAndSwap(false, true) {
+		return nil
+	}
+	defer pickPoll.Store(false)
+	deadline := time.Now().Add(120 * time.Second)
+	for time.Now().Before(deadline) {
+		if b, err := os.ReadFile(pickedPath()); err == nil {
+			_ = os.Remove(pickedPath())
+			var files []string
+			for _, ln := range strings.Split(string(b), "\n") {
+				if ln = strings.TrimSpace(ln); ln != "" {
+					files = append(files, ln)
+				}
+			}
+			return files
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	return nil
+}
+
+// safPick pede à Activity que abra o seletor de arquivos (pickreq.flag):
+// dir=true pede acesso total ao storage p/ varrer pastas, dir=false
+// arquivos avulsos via SAF.
+func safPick(dir bool) bool {
+	p := pickReqPath()
+	if p == "" {
+		return false
+	}
+	mode := "1"
+	if dir {
+		mode = "3"
+	}
+	return os.WriteFile(p, []byte(mode), 0o644) == nil
+}
+
+// sdcardReadable informa se o processo consegue listar o /sdcard
+// (requer MANAGE_EXTERNAL_STORAGE no Android 11+).
+func sdcardReadable() bool {
+	_, err := os.ReadDir("/sdcard")
+	return err == nil
+}
+
+// storagePermOK lê storageperm.txt, gravado a cada 500ms pela
+// GioActivity com o resultado de Environment.isExternalStorageManager().
+func storagePermOK() bool {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	b, err := os.ReadFile(filepath.Join(home, "storageperm.txt"))
+	return err == nil && strings.TrimSpace(string(b)) == "1"
+}
+
+// androidScanCard varre o /sdcard atrás de arquivos de áudio. Se o acesso
+// total ainda não foi concedido, abre a tela de permissões do sistema e
+// aguarda o usuário autorizar.
+func androidScanCard() []string {
+	asked := false
+	deadline := time.Now().Add(130 * time.Second)
+	grace := time.Now().Add(4 * time.Second)
+	for time.Now().Before(deadline) {
+		if storagePermOK() {
+			break
+		}
+		if !asked && time.Now().After(grace) {
+			if p := pickReqPath(); p != "" {
+				_ = os.WriteFile(p, []byte("3"), 0o644)
+			}
+			asked = true
+		}
+		time.Sleep(time.Second)
+	}
+	if !storagePermOK() && !sdcardReadable() {
+		return nil
+	}
+	var files []string
+	_ = filepath.WalkDir("/sdcard", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			switch strings.ToLower(d.Name()) {
+			case "android", "dcim", "roms", "retroarch", "pictures", "movies", ".thumbnails":
+				return filepath.SkipDir
+			}
+			if strings.HasPrefix(d.Name(), ".") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if audioExts[strings.ToLower(filepath.Ext(d.Name()))] {
+			files = append(files, path)
+		}
+		return nil
+	})
+	println("SDCARDSCAN", len(files))
+	return files
+}
+
+// waitPicked aguarda picked.txt e adiciona as faixas à playlist principal.
+func (ui *uiState) waitPicked() {
+	if !safPick(false) {
 		return
 	}
 	go func() {
-		defer pickPoll.Store(false)
-		deadline := time.Now().Add(120 * time.Second)
-		for time.Now().Before(deadline) {
-			if b, err := os.ReadFile(pickedPath()); err == nil {
-				_ = os.Remove(pickedPath())
-				var files []string
-				for _, ln := range strings.Split(string(b), "\n") {
-					if ln = strings.TrimSpace(ln); ln != "" {
-						files = append(files, ln)
-					}
-				}
-				if len(files) > 0 {
-					ui.plMain.addTracks(files)
-					ui.mu.Lock()
-					open := ui.plMain.plOpen
-					ui.mu.Unlock()
-					if !open {
-						ui.plMain.toggle()
-					}
-					return
-				}
-			}
-			time.Sleep(500 * time.Millisecond)
+		files := pickedFiles()
+		if len(files) == 0 {
+			return
+		}
+		ui.plMain.addTracks(files)
+		ui.mu.Lock()
+		open := ui.plMain.plOpen
+		ui.mu.Unlock()
+		if !open {
+			ui.plMain.toggle()
 		}
 	}()
 }

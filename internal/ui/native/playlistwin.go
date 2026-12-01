@@ -50,6 +50,11 @@ type plw struct {
 	plSel        int
 	plScrollAcc  float32
 
+	// prompt de URL (item ADD do menu do rodapé)
+	urlMode bool
+	urlEd   widget.Editor
+	urlTag  event.Tag
+
 	// grade de estações (só janela Radio): substitui a lista de faixas
 	showRadios     bool
 	radioScroll    float32
@@ -226,6 +231,8 @@ func (ui *uiState) newPLW(name, key string) *plw {
 		pl.radioEd.SingleLine = true
 		pl.radioEd.Submit = true
 	}
+	pl.urlEd.SingleLine = true
+	pl.urlEd.Submit = true
 	pl.plPosDrag.commit = func(v float32) {
 		pl.activate()
 		ui.p.SeekFraction(float64(v))
@@ -802,6 +809,19 @@ func (pl *plw) addPicked(dir bool) {
 		var files []string
 		var pickedDir string
 		if androidUI() {
+			if dir {
+				// acesso total ao storage: varre o /sdcard (pede
+				// permissão na 1ª vez)
+				if files = androidScanCard(); len(files) > 0 {
+					pl.addTracks(files)
+					return
+				}
+			} else if safPick(false) {
+				if files = pickedFiles(); len(files) > 0 {
+					pl.addTracks(files)
+					return
+				}
+			}
 			androidImportMedia(pl)
 			return
 		}
@@ -842,4 +862,46 @@ func (pl *plw) writeM3U(tracks []string) {
 	for _, t := range tracks {
 		f.WriteString(t + "\n")
 	}
+}
+
+// loadM3U importa playlists .m3u/.pls (item LOAD do menu List): cada
+// arquivo escolhido é parseado e as faixas entram na lista da janela.
+func (pl *plw) loadM3U() {
+	go func() {
+		var files []string
+		if androidUI() {
+			if safPick(false) {
+				files = pickedFiles()
+			}
+		} else {
+			files = pickM3UFiles()
+		}
+		var tracks []string
+		for _, f := range files {
+			tracks = append(tracks, parseM3U(f)...)
+		}
+		pl.addTracks(tracks)
+	}()
+}
+
+// parseM3U lê um .m3u/.pls e devolve as faixas (caminhos relativos
+// resolvem ao lado do arquivo da playlist).
+func parseM3U(path string) []string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	dir := filepath.Dir(path)
+	var out []string
+	for _, ln := range strings.Split(string(b), "\n") {
+		ln = strings.TrimSpace(strings.TrimPrefix(ln, "\ufeff"))
+		if ln == "" || strings.HasPrefix(ln, "#") {
+			continue
+		}
+		if !filepath.IsAbs(ln) {
+			ln = filepath.Join(dir, ln)
+		}
+		out = append(out, ln)
+	}
+	return out
 }

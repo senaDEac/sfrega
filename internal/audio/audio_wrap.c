@@ -181,6 +181,9 @@ ma_dev_t* dev_open(uint32_t sample_rate, uint32_t channels, ma_rb_t* rb) {
     config.playback.format = ma_format_f32;
     config.playback.channels = channels;
     config.sampleRate = sample_rate;
+    // buffers conservadores (períodos maiores): evita o "tic" de
+    // sub-buffer no início do stream em PulseAudio/PipeWire/ALSA
+    config.performanceProfile = ma_performance_profile_conservative;
     config.dataCallback = dev_data_cb;
     config.pUserData = d;
     if (ma_device_init(NULL, &config, &d->device) != MA_SUCCESS) {

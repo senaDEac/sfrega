@@ -107,6 +107,66 @@ func audioFilesInDir(root string) []string {
 	return res
 }
 
+// pickM3UFiles abre o diálogo nativo filtrado p/ playlists (.m3u/.pls/.txt).
+func pickM3UFiles() []string {
+	var out []byte
+	var err error
+	switch runtime.GOOS {
+	case "linux":
+		out, err = pickLinuxM3U()
+	case "windows":
+		out, err = pickWindowsM3U()
+	case "darwin":
+		out, err = pickDarwinM3U()
+	default:
+		return nil
+	}
+	if err != nil {
+		return nil
+	}
+	var res []string
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" {
+			res = append(res, line)
+		}
+	}
+	return res
+}
+
+func pickLinuxM3U() ([]byte, error) {
+	if _, err := exec.LookPath("kdialog"); err == nil {
+		filter := "Playlist (*.m3u *.pls *.txt)|*.m3u *.pls *.txt"
+		return exec.Command("kdialog", "--getopenfilename", ".",
+			filter, "--multiple", "--separate-output").Output()
+	}
+	if _, err := exec.LookPath("zenity"); err == nil {
+		filter := "Playlist|*.m3u *.pls *.txt"
+		return exec.Command("zenity", "--file-selection", "--multiple",
+			"--separator=\n", "--file-filter", filter).Output()
+	}
+	return nil, exec.ErrNotFound
+}
+
+func pickWindowsM3U() ([]byte, error) {
+	ps := `Add-Type -AssemblyName System.Windows.Forms;` +
+		`$d=New-Object System.Windows.Forms.OpenFileDialog;` +
+		`$d.Multiselect=$true;` +
+		`$d.Filter='Playlist|*.m3u;*.pls;*.txt';` +
+		`if($d.ShowDialog() -eq 'OK'){$d.FileNames -join [string][char]10}`
+	return exec.Command("powershell", "-NoProfile", "-Command", ps).Output()
+}
+
+func pickDarwinM3U() ([]byte, error) {
+	return exec.Command("osascript", "-e",
+		`set fs to choose file with prompt "sfrega" with multiple selections allowed`,
+		"-e", `set out to ""`,
+		"-e", `repeat with f in fs`,
+		"-e", `set out to out & POSIX path of f & linefeed`,
+		"-e", `end repeat`,
+		"-e", `return out`).Output()
+}
+
 // pickLinux tenta kdialog e depois zenity (zenity 4.x depende do portal
 // xdg e pode falhar silenciosamente em algumas sessões).
 func pickLinux() ([]byte, error) {

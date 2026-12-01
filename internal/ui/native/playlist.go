@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"gioui.org/io/event"
+	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -152,6 +153,9 @@ func (pl *plw) layoutPL(gtx layout.Context) {
 
 	R := func(x, y, w, h int) image.Rectangle { return image.Rect(x, y, x+w, y+h) }
 	botY := winH - plBotH
+	if androidUI() {
+		botY -= 15 // Android: sobe o rodapé inteiro p/ fora da nav bar
+	}
 
 	pl.shadePL.arm(shadePx(pl.plScale, 18))
 	if pl.shadePL.on {
@@ -1872,10 +1876,12 @@ func (pl *plw) plBottom(gtx layout.Context, winW, winH, botY int, tracks []strin
 	}
 
 	// ---- menus suspensos (bottom:12 → y=botY+8) ----
+	// A face dos botões (ADD/REM/SEL/MISC/LIST) já vem assada nos tiles
+	// inferiores do PLEDIT (25x18 em y80-98 da skin); as células da grade
+	// y111-186 são só os itens dos popups — não devem ser desenhadas como
+	// face, senão cobrem o botão original com o sprite do 3º item.
 	type menuDef struct {
 		btn   *uibtn
-		faceX int // x do sprite da face (linha y149)
-		sy    int
 		items []plMenuItem
 	}
 	clearAll := func() { pl.applyTracks([]string{}); pl.plSel = -1 }
@@ -1891,43 +1897,92 @@ func (pl *plw) plBottom(gtx layout.Context, winW, winH, botY int, tracks []strin
 			pl.plSel = -1
 		}
 	}
+	// crop: mantém só a faixa selecionada (Winamp "crop selected")
+	cropSel := func() {
+		if pl.plSel >= 0 && pl.plSel < len(tracks) {
+			pl.applyTracks([]string{tracks[pl.plSel]})
+			pl.plSel = 0
+		}
+	}
+	// misc do REM: remove faixas cujo arquivo sumiu do disco
+	removeDead := func() { pl.pruneMissing(pl.scanRoots()) }
+	// SEL: invert/none/all (seleção é índice único)
+	invertSel := func() {
+		if n := len(tracks); n > 0 {
+			if pl.plSel < 0 {
+				pl.plSel = 0
+			} else {
+				pl.plSel = n - 1 - pl.plSel
+			}
+		}
+	}
+	selectAll := func() {
+		if len(tracks) > 0 {
+			pl.plSel = 0
+		}
+	}
+	openURL := func() {
+		pl.plMenuOpen = -1
+		pl.urlMode = true
+		pl.urlEd.SetText("")
+	}
+	sortByTitle := func() {
+		cp := append([]string(nil), tracks...)
+		title := func(p string) string {
+			t, _ := pl.ui.p.DisplayNameForPath(p)
+			return strings.ToLower(t)
+		}
+		sort.SliceStable(cp, func(i, j int) bool { return title(cp[i]) < title(cp[j]) })
+		pl.applyTracks(cp)
+	}
 
 	menus := []menuDef{
-		{&pl.btnPLMAdd, 0, 149, []plMenuItem{
-			{0, 111, nil},
+		{&pl.btnPLMAdd, []plMenuItem{
+			{0, 111, openURL},
 			{0, 130, func() { pl.addPicked(true) }},
 			{0, 149, func() { pl.addPicked(false) }},
 		}},
-		{&pl.btnPLMRem, 54, 149, []plMenuItem{
-			{54, 111, clearAll}, {54, 130, nil}, {54, 149, removeSel}, {54, 168, nil},
+		{&pl.btnPLMRem, []plMenuItem{
+			{54, 111, removeDead}, {54, 130, clearAll},
+			{54, 149, cropSel}, {54, 168, removeSel},
 		}},
-		{&pl.btnPLMSel, 104, 149, []plMenuItem{
-			{104, 111, nil}, {104, 130, func() { pl.plSel = -1 }}, {104, 149, nil},
+		{&pl.btnPLMSel, []plMenuItem{
+			{104, 111, invertSel}, {104, 130, func() { pl.plSel = -1 }},
+			{104, 149, selectAll},
 		}},
-		{&pl.btnPLMMisc, 154, 149, []plMenuItem{
-			{154, 111, sortList}, {154, 130, nil}, {154, 149, nil},
+		{&pl.btnPLMMisc, []plMenuItem{
+			{154, 111, sortList}, {154, 130, sortByTitle},
+			{154, 149, func() { pl.ui.toggleMenu() }},
 		}},
 	}
 	for mi, mn := range menus {
-		bx := plMenuX + mi*29
+		bx := 11 + mi*29 // face assada no tile: (11+29i, 80, 25, 18)
 		by := botY + 8
-		// face do menu (botão colapsado) = item da linha y149
-		faceSrc := R(mn.faceX, 149, 22, 18)
-		faceSel := R(mn.faceX+23, 149, 22, 18)
-		dst := R(bx, by, 22, 18)
-		if pl.ui.spriteBtn(gtx, mn.btn, "PLEDIT", dst, faceSrc, faceSel) {
+		dst := R(bx, by, 25, 18)
+		if pl.ui.button(gtx, mn.btn, dst, func(gtx layout.Context, down bool) {
+			if down {
+				fillRect(gtx.Ops, image.Rect(0, 0, dst.Dx(), dst.Dy()),
+					color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0x14})
+			}
+		}) {
 			if pl.plMenuOpen == mi {
 				pl.plMenuOpen = -1
 			} else {
 				pl.plMenuOpen = mi
 			}
 		}
-		// popup de itens (acima do botão)
+		// popup de itens (acima do botão, elevado 10px)
 		if pl.plMenuOpen == mi {
 			n := len(mn.items)
+			popCols := []color.NRGBA{
+				{R: 0x00, G: 0xFF, B: 0x00, A: 0xFF}, // ADD: verde
+				{R: 0x00, G: 0x80, B: 0xFF, A: 0xFF}, // REM: azul
+				{R: 0xFF, G: 0x80, B: 0x00, A: 0xFF}, // SEL: laranja
+				{R: 0xFF, G: 0xFF, B: 0x00, A: 0xFF}, // MISC: amarela
+			}
 			for ii, it := range mn.items {
-				iy := by - (n-ii)*18
-				idst := R(bx, iy, 22, 18)
+				iy := by - (n-ii)*18 - 10
+				idst := R(bx+1, iy, 22, 18) // centraliza o item de 22px no botão de 25px
 				nrm := R(it.sx, it.sy, 22, 18)
 				sel := R(it.sx+23, it.sy, 22, 18)
 				for len(pl.plMenuClicks[mi]) <= ii {
@@ -1940,7 +1995,59 @@ func (pl *plw) plBottom(gtx layout.Context, winW, winH, botY int, tracks []strin
 					}
 				}
 			}
+			// borda colorida contornando a coluna do popup
+			py0 := by - n*18 - 10
+			pr := image.Rect(bx+1, py0, bx+23, py0+n*18)
+			bc := popCols[mi]
+			fillRect(gtx.Ops, image.Rect(pr.Min.X, pr.Min.Y, pr.Max.X, pr.Min.Y+1), bc)
+			fillRect(gtx.Ops, image.Rect(pr.Min.X, pr.Max.Y-1, pr.Max.X, pr.Max.Y), bc)
+			fillRect(gtx.Ops, image.Rect(pr.Min.X, pr.Min.Y, pr.Min.X+1, pr.Max.Y), bc)
+			fillRect(gtx.Ops, image.Rect(pr.Max.X-1, pr.Min.Y, pr.Max.X, pr.Max.Y), bc)
 		}
+	}
+
+	// ---- prompt de URL (item ADD): campo de texto sobre o rodapé ----
+	if pl.urlMode {
+		er := R(plMenuX, botY+4, 4*29+66, 30)
+		fillRect(gtx.Ops, er, color.NRGBA{R: 0x0A, G: 0x0A, B: 0x10, A: 0xFF})
+		{
+			dc := clip.Rect(er).Push(gtx.Ops)
+			event.Op(gtx.Ops, &pl.urlTag)
+			dc.Pop()
+			for {
+				_, ok := gtx.Event(pointer.Filter{Target: &pl.urlTag, Kinds: pointer.Release})
+				if !ok {
+					break
+				}
+				gtx.Execute(key.FocusCmd{Tag: &pl.urlEd})
+			}
+		}
+		ic := clip.Rect(er).Push(gtx.Ops)
+		off := op.Offset(image.Pt(er.Min.X+4, er.Min.Y+4)).Push(gtx.Ops)
+		gtxE := gtx
+		gtxE.Constraints = layout.Constraints{Min: image.Point{}, Max: image.Pt(er.Dx()-8, 22)}
+		pl.ui.shapeMu.Lock()
+		for {
+			ev, ok := pl.urlEd.Update(gtxE)
+			if !ok {
+				break
+			}
+			if _, isSubmit := ev.(widget.SubmitEvent); isSubmit {
+				u := strings.TrimSpace(pl.urlEd.Text())
+				pl.urlMode = false
+				if u != "" {
+					pl.addTracks([]string{u})
+				}
+			}
+		}
+		pl.urlEd.Layout(gtxE, pl.ui.shaper, pl.ui.fontUI, unit.Sp(10),
+			pl.ui.txtMat(gtx, color.NRGBA{R: 0xEE, G: 0xEE, B: 0xEE, A: 0xFF}),
+			pl.ui.txtMat(gtx, color.NRGBA{R: 0x40, G: 0x80, B: 0xFF, A: 0xFF}))
+		pl.ui.shapeMu.Unlock()
+		off.Pop()
+		ic.Pop()
+		pl.ui.textAt(gtx, pl.ui.fontUI, unit.Sp(8), "enter = add",
+			color.NRGBA{R: 0x80, G: 0x80, B: 0x90, A: 0xFF}, image.Pt(er.Max.X-52, er.Min.Y+10))
 	}
 
 	// ---- lado direito do rodapé (150px) ----
@@ -1975,12 +2082,17 @@ func (pl *plw) plBottom(gtx layout.Context, winW, winH, botY int, tracks []strin
 		pl.pause()
 		_ = pl.seek(0)
 	}
-	// menu List (new/save/load) à direita
-	lx := winW - 44
+	// menu List (new/save/load) à direita — face assada no tile direito
+	// do PLEDIT (fonte 229,80,25,18 → janela winW-47..winW-22)
+	lx := winW - 47
 	ly := botY + 8
-	faceSrc := R(204, 149, 22, 18)
-	faceSel := R(227, 149, 22, 18)
-	if pl.ui.spriteBtn(gtx, &pl.btnPLMList, "PLEDIT", R(lx, ly, 22, 18), faceSrc, faceSel) {
+	listDst := R(lx, ly, 25, 18)
+	if pl.ui.button(gtx, &pl.btnPLMList, listDst, func(gtx layout.Context, down bool) {
+		if down {
+			fillRect(gtx.Ops, image.Rect(0, 0, listDst.Dx(), listDst.Dy()),
+				color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0x14})
+		}
+	}) {
 		if pl.plMenuOpen == 4 {
 			pl.plMenuOpen = -1
 		} else {
@@ -1991,23 +2103,31 @@ func (pl *plw) plBottom(gtx layout.Context, winW, winH, botY int, tracks []strin
 		litems := []plMenuItem{
 			{204, 111, clearAll},
 			{204, 130, writeList},
-			{204, 149, nil},
+			{204, 149, func() { pl.loadM3U() }},
 		}
 		n := len(litems)
 		for ii, it := range litems {
-			iy := ly - (n-ii)*18
+			iy := ly - (n-ii)*18 - 10
 			nrm := R(it.sx, it.sy, 22, 18)
 			sel := R(it.sx+23, it.sy, 22, 18)
 			for len(pl.plMenuClicks[4]) <= ii {
 				pl.plMenuClicks[4] = append(pl.plMenuClicks[4], uibtn{})
 			}
-			if pl.ui.spriteBtn(gtx, &pl.plMenuClicks[4][ii], "PLEDIT", R(lx, iy, 22, 18), nrm, sel) {
+			if pl.ui.spriteBtn(gtx, &pl.plMenuClicks[4][ii], "PLEDIT", R(lx+1, iy, 22, 18), nrm, sel) {
 				pl.plMenuOpen = -1
 				if it.fn != nil {
 					it.fn()
 				}
 			}
 		}
+		// borda branca contornando a coluna do popup LIST
+		py0 := ly - n*18 - 10
+		pr := image.Rect(lx+1, py0, lx+23, py0+n*18)
+		bc := color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
+		fillRect(gtx.Ops, image.Rect(pr.Min.X, pr.Min.Y, pr.Max.X, pr.Min.Y+1), bc)
+		fillRect(gtx.Ops, image.Rect(pr.Min.X, pr.Max.Y-1, pr.Max.X, pr.Max.Y), bc)
+		fillRect(gtx.Ops, image.Rect(pr.Min.X, pr.Min.Y, pr.Min.X+1, pr.Max.Y), bc)
+		fillRect(gtx.Ops, image.Rect(pr.Max.X-1, pr.Min.Y, pr.Max.X, pr.Max.Y), bc)
 	}
 
 	// barra de progresso no espaço liberado à direita (antiga caixa do time)
