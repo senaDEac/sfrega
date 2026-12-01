@@ -12,8 +12,9 @@ Aplicação em **Go** multi-plataforma: Windows, Linux, macOS, Android, iOS.
 - Não commit secrets, binários ou artefatos de build.
 - Detalhes de ambiente local em `00-install/notas.md`.
 
-## Deploy Android (padrão após mudanças de UI)
-- Build: `./build-android.sh` → gera `sfrega.apk` (assinado com `/tmp/debug.keystore` ou `$ANDROID_KEYSTORE`).
-- Instalar: `adb install -r sfrega.apk` (dispositivo `ffa19ba5`); se der `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, a keystore mudou — desinstalar antes (apaga dados do app).
-- Relançar: `adb shell monkey -p org.gioui.sfrega -c android.intent.category.LAUNCHER 1`.
-- Binário PC local: `go build -o sfrega ./cmd/sfrega` (`go build ./...` não atualiza o executável).
+## Deploy (padrão após mudanças de UI — sempre rebuild + relaunch)
+- Build PC: `go build -o sfrega ./cmd/sfrega`.
+- Reiniciar PC: `pkill -x sfrega` e subir de novo **como usuário sena** (sou root; sem env gráfico falha):
+  `su sena -c 'cd /mnt/Dados/projetos/sfrega && nohup env DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus ./sfrega >/home/sena/sfrega.log 2>&1 &'`
+- Android: `./build-android.sh` → `adb install -r sfrega.apk` → `adb shell monkey -p org.gioui.sfrega -c android.intent.category.LAUNCHER 1`.
+- Assinatura APK: `/tmp/debug.keystore` ou `$ANDROID_KEYSTORE`; se der `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, a keystore mudou — desinstalar antes (apaga dados do app).

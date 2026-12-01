@@ -1971,18 +1971,12 @@ func (pl *plw) plBottom(gtx layout.Context, winW, winH, botY int, tracks []strin
 				pl.plMenuOpen = mi
 			}
 		}
-		// popup de itens (acima do botão, elevado 10px)
+		// popup de itens (acima do botão, na posição original)
 		if pl.plMenuOpen == mi {
 			n := len(mn.items)
-			popCols := []color.NRGBA{
-				{R: 0x00, G: 0xFF, B: 0x00, A: 0xFF}, // ADD: verde
-				{R: 0x00, G: 0x80, B: 0xFF, A: 0xFF}, // REM: azul
-				{R: 0xFF, G: 0x80, B: 0x00, A: 0xFF}, // SEL: laranja
-				{R: 0xFF, G: 0xFF, B: 0x00, A: 0xFF}, // MISC: amarela
-			}
 			for ii, it := range mn.items {
-				iy := by - (n-ii)*18 - 10
-				idst := R(bx+1, iy, 22, 18) // centraliza o item de 22px no botão de 25px
+				iy := by - (n-ii)*18
+				idst := R(bx+3, iy, 22, 18) // centraliza o item de 22px no botão de 25px
 				nrm := R(it.sx, it.sy, 22, 18)
 				sel := R(it.sx+23, it.sy, 22, 18)
 				for len(pl.plMenuClicks[mi]) <= ii {
@@ -1995,14 +1989,6 @@ func (pl *plw) plBottom(gtx layout.Context, winW, winH, botY int, tracks []strin
 					}
 				}
 			}
-			// borda colorida contornando a coluna do popup
-			py0 := by - n*18 - 10
-			pr := image.Rect(bx+1, py0, bx+23, py0+n*18)
-			bc := popCols[mi]
-			fillRect(gtx.Ops, image.Rect(pr.Min.X, pr.Min.Y, pr.Max.X, pr.Min.Y+1), bc)
-			fillRect(gtx.Ops, image.Rect(pr.Min.X, pr.Max.Y-1, pr.Max.X, pr.Max.Y), bc)
-			fillRect(gtx.Ops, image.Rect(pr.Min.X, pr.Min.Y, pr.Min.X+1, pr.Max.Y), bc)
-			fillRect(gtx.Ops, image.Rect(pr.Max.X-1, pr.Min.Y, pr.Max.X, pr.Max.Y), bc)
 		}
 	}
 
@@ -2107,27 +2093,19 @@ func (pl *plw) plBottom(gtx layout.Context, winW, winH, botY int, tracks []strin
 		}
 		n := len(litems)
 		for ii, it := range litems {
-			iy := ly - (n-ii)*18 - 10
+			iy := ly - (n-ii)*18
 			nrm := R(it.sx, it.sy, 22, 18)
 			sel := R(it.sx+23, it.sy, 22, 18)
 			for len(pl.plMenuClicks[4]) <= ii {
 				pl.plMenuClicks[4] = append(pl.plMenuClicks[4], uibtn{})
 			}
-			if pl.ui.spriteBtn(gtx, &pl.plMenuClicks[4][ii], "PLEDIT", R(lx+1, iy, 22, 18), nrm, sel) {
+			if pl.ui.spriteBtn(gtx, &pl.plMenuClicks[4][ii], "PLEDIT", R(lx+3, iy, 22, 18), nrm, sel) {
 				pl.plMenuOpen = -1
 				if it.fn != nil {
 					it.fn()
 				}
 			}
 		}
-		// borda branca contornando a coluna do popup LIST
-		py0 := ly - n*18 - 10
-		pr := image.Rect(lx+1, py0, lx+23, py0+n*18)
-		bc := color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
-		fillRect(gtx.Ops, image.Rect(pr.Min.X, pr.Min.Y, pr.Max.X, pr.Min.Y+1), bc)
-		fillRect(gtx.Ops, image.Rect(pr.Min.X, pr.Max.Y-1, pr.Max.X, pr.Max.Y), bc)
-		fillRect(gtx.Ops, image.Rect(pr.Min.X, pr.Min.Y, pr.Min.X+1, pr.Max.Y), bc)
-		fillRect(gtx.Ops, image.Rect(pr.Max.X-1, pr.Min.Y, pr.Max.X, pr.Max.Y), bc)
 	}
 
 	// barra de progresso no espaço liberado à direita (antiga caixa do time)

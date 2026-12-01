@@ -192,7 +192,10 @@ methods = '''
 		try {
 			android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
 			i.addCategory(android.content.Intent.CATEGORY_OPENABLE);
-			i.setType("audio/*");
+			// "*/*": o filtro "audio/*" dependia do MIME reportado pelo
+			// provider e deixava pastas com MP3 vazias em vários aparelhos;
+			// o filtro real por extensão acontece no onActivityResult
+			i.setType("*/*");
 			i.putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE, true);
 			startActivityForResult(i, 777);
 		} catch (Throwable t) { t.printStackTrace(); }
@@ -213,6 +216,22 @@ methods = '''
 		String l = name.toLowerCase();
 		for (int i = 0; i < AUDIO_EXT.length; i++) if (l.endsWith(AUDIO_EXT[i])) return true;
 		return false;
+	}
+
+	private String displayName(android.net.Uri u) {
+		android.database.Cursor c = null;
+		try {
+			c = getContentResolver().query(u,
+				new String[]{android.provider.OpenableColumns.DISPLAY_NAME},
+				null, null, null);
+			if (c != null && c.moveToFirst()) {
+				String dn = c.getString(0);
+				if (dn != null && !dn.isEmpty()) return dn;
+			}
+		} catch (Throwable ignored) {
+		} finally { if (c != null) c.close(); }
+		String seg = u.getLastPathSegment();
+		return seg == null ? "" : seg;
 	}
 
 	private void collectTree(android.net.Uri tree, String docId, java.util.ArrayList<android.net.Uri> out) {
@@ -273,7 +292,14 @@ methods = '''
 			} else if (data.getData() != null) {
 				uris.add(data.getData());
 			}
-			new Thread(new Runnable() { public void run() { copyUris(uris); }}).start();
+			new Thread(new Runnable() { public void run() {
+				java.util.ArrayList<android.net.Uri> audio = new java.util.ArrayList<>();
+				for (int i = 0; i < uris.size(); i++) {
+					android.net.Uri u = uris.get(i);
+					if (isAudioName(displayName(u))) audio.add(u);
+				}
+				copyUris(audio);
+			}}).start();
 			return;
 		}
 		if (req == 778) {
