@@ -630,9 +630,9 @@ func (pl *plw) plShadeResize(gtx layout.Context, winW int) {
 		if h0 <= 0 {
 			h0 = 18 * scale
 		}
-		minw := 300 * scale
+		minw := 180 * scale
 		if pl.key == "rd" {
-			minw = 200 * scale // Radio compacta pode ser bem mais estreita
+			minw = 150 * scale // Radio compacta pode ser bem mais estreita
 		}
 		go func() {
 			wmResizeWDrag(pl.name, w0, h0, minw)
@@ -1946,6 +1946,10 @@ func (pl *plw) folderTracks(dir string, tracks []string) []int {
 func (pl *plw) plBottom(gtx layout.Context, winW, winH, botY int, tracks []string) {
 	R := func(x, y, w, h int) image.Rectangle { return image.Rect(x, y, x+w, y+h) }
 
+	// fundo azul-escuro na faixa direita do rodapé, por baixo de tudo
+	fillRect(gtx.Ops, image.Rect(0, botY, winW, winH),
+		color.NRGBA{R: 0x00, G: 0x00, B: 0x40, A: 0xFF})
+
 	// tiles do rodapé
 	pl.ui.spr(gtx, "PLEDIT", R(0, 72, 125, 38), R(0, botY, 125, 38))
 
@@ -2070,10 +2074,6 @@ func (pl *plw) plBottom(gtx layout.Context, winW, winH, botY int, tracks []strin
 		}
 	}
 
-	// borda verde contornando o conjunto de 4 botões da esquerda
-	// (ADD/REM/SEL/MISC: x11-123, y botY+8..botY+26 + margem 2px)
-	rectBorder(gtx, image.Rect(9, botY+6, 125, botY+28), colPLText)
-
 	// ---- prompt de URL (item ADD): campo de texto sobre o rodapé ----
 	if pl.urlMode {
 		er := R(plMenuX, botY+4, 4*29+66, 30)
@@ -2119,37 +2119,6 @@ func (pl *plw) plBottom(gtx layout.Context, winW, winH, botY int, tracks []strin
 	}
 
 	// ---- lado direito do rodapé (150px) ----
-	rx := winW - 200
-	// cobre a caixa preta do indicador de tempo (sprite PLEDIT) com a cor do fundo local
-	fillRect(gtx.Ops, image.Rect(rx+4, botY-192, rx+96, botY-182), color.NRGBA{R: 40, G: 40, B: 63, A: 0xFF})
-
-	// botões de transporte 10x10 (CBUTTONS escalado)
-	type tbtn struct {
-		b   *uibtn
-		col int
-		w   int
-		fn  func()
-	}
-	tbtns := []tbtn{
-		{&pl.btnPLPrev, 0, 23, func() { pl.prev(); pl.play() }},
-		{&pl.btnPLPlay, 23, 23, func() { pl.play() }},
-		{&pl.btnPLPause, 46, 23, func() { pl.pause() }},
-		{&pl.btnPLStop, 69, 23, func() { pl.pause(); _ = pl.seek(0) }},
-		{&pl.btnPLNext, 92, 22, func() { pl.next(); pl.play() }},
-	}
-	for i, b := range tbtns {
-		dst := R(rx+3+i*10, botY-178, 10, 10)
-		if pl.ui.spriteBtn(gtx, b.b, "CBUTTONS", dst,
-			R(b.col, 0, b.w, 18), R(b.col, 18, b.w, 18)) {
-			b.fn()
-		}
-	}
-	// eject
-	if pl.ui.spriteBtn(gtx, &pl.btnPLEject, "CBUTTONS", R(rx+53, botY-178, 10, 10),
-		R(114, 0, 22, 16), R(114, 16, 22, 16)) {
-		pl.pause()
-		_ = pl.seek(0)
-	}
 	// menu List (new/save/load) à direita — face assada no tile direito
 	// do PLEDIT (fonte 229,80,25,18 → janela winW-47..winW-22)
 	lx := winW - 47
@@ -2190,11 +2159,6 @@ func (pl *plw) plBottom(gtx layout.Context, winW, winH, botY int, tracks []strin
 		}
 	}
 
-	// borda amarela no conjunto da direita: mini caixa preta + botões
-	// de transporte/eject (rx..rx+96, botY+8..botY+32 + margem 2px)
-	rectBorder(gtx, image.Rect(rx-2, botY-194, rx+98, botY-166),
-		color.NRGBA{R: 0xFF, G: 0xFF, B: 0x00, A: 0xFF})
-
 	// borda vermelha no botão LIST (totalmente à direita do rodapé)
 	rectBorder(gtx, image.Rect(lx-2, ly-2, lx+27, ly+20),
 		color.NRGBA{R: 0xFF, G: 0x30, B: 0x30, A: 0xFF})
@@ -2218,15 +2182,39 @@ func (pl *plw) plBottom(gtx layout.Context, winW, winH, botY int, tracks []strin
 
 
 
-	// borda laranja no conjunto de botões assado no tile, à esquerda do LIST
-	rectBorder(gtx, image.Rect(winW-151, botY-94, winW-50, botY-66),
-		color.NRGBA{R: 0xFF, G: 0xA0, B: 0x00, A: 0xFF})
+	// borda verde na caixa preta (campo de dígitos)
+	rectBorder(gtx, image.Rect(131, botY+3, 220, botY+31), colPLText)
 
-	// barra de progresso no espaço liberado à direita (antiga caixa do time)
-	barR := image.Rect(winW-194, botY-192, winW-105, botY-182)
-	if barR.Min.X > plMenuX+4*29+72 {
-		pl.plPosBar(gtx, barR)
+	// sprite PLEDIT (139,79-224,91) 10px à direita dos 4 botões
+	pl.ui.sprFit(gtx, "PLEDIT", image.Rect(139, 79, 224, 91),
+		image.Rect(133, botY+5, 218, botY+29))
+
+	// "Nº de grupos - Nº de músicas" em dígitos NUMBERS dentro do campo preto
+	if pl.plCount > 0 {
+		panelOpen := pl.plGenreOpen || pl.plArtistOpen || pl.plFolderOpen || pl.plAlbumOpen
+		str := fmt.Sprintf("%d", pl.plCount)
+		if panelOpen {
+			str = fmt.Sprintf("%d-%d", pl.plCount, pl.plCount2)
+		}
+		x := 133 + (85-len(str)*10)/2
+		y := botY + 12
+		lcdGreen := color.NRGBA{R: 0, G: 0xF8, B: 0, A: 0xFF}
+		for i, ch := range str {
+			cx := x + i*10
+			if ch == '-' {
+				for j := 0; j < 5; j++ {
+					fillRect(gtx.Ops,
+						image.Rect(cx+5-j, y+5+j*2, cx+7-j, y+7+j*2), lcdGreen)
+				}
+				continue
+			}
+			d := int(ch - '0')
+			pl.ui.spr(gtx, "NUMBERS", image.Rect(d*9, 0, d*9+9, 13),
+				image.Rect(cx, y, cx+9, y+13))
+		}
 	}
+
+	barR := image.Rect(winW-194, botY-192, winW-105, botY-182)
 
 	// contagem: painel aberto = categorias/faixas da categoria expandida;
 	// lista normal = total de faixas
@@ -2327,7 +2315,7 @@ func (pl *plw) plResize(gtx layout.Context, r image.Rectangle, winW, winH int) {
 			}
 			go func() {
 				wmResizeDrag(pl.name, winW*scale, winH*scale,
-					300*scale, 140*scale)
+					180*scale, 100*scale)
 				time.Sleep(150 * time.Millisecond)
 				pl.savePLSize()
 			}()
