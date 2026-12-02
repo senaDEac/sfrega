@@ -1303,6 +1303,13 @@ func Run(p *player.Player, musicDirs []string) error {
 	ui.plRadio = ui.newPLW("Radio", "rd")
 	ui.plVideo = ui.newPLW("Video", "vd")
 	ui.activePL = ui.plMain
+	// quando o warm de tags termina, marca as janelas p/ reconstruir os
+	// índices (gêneros/artistas/álbuns) com as tags já cacheadas
+	p.OnWarmed = func() {
+		for _, pl := range []*plw{ui.plMain, ui.plRadio, ui.plVideo} {
+			pl.dirty = true
+		}
+	}
 	// diretórios do scan inicial entram nos dirs da Playlist p/ Update lists
 	for _, d := range musicDirs {
 		ui.plMain.addDir(d)

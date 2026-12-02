@@ -119,7 +119,7 @@ type Player struct {
 	mu        sync.Mutex
 	tracks    []string
 	index     int
-	liveTitle string // título de stream ao vivo ("" = faixa da playlist)
+	liveTitle string        // título de stream ao vivo ("" = faixa da playlist)
 	queue     []int         // ordem de reprodução de um grupo (nil = playlist inteira)
 	qpos      int           // posição atual dentro de queue (-1 = sem fila)
 	listFile  string        // playlist persistida em m3u ("" = desativado)
@@ -172,6 +172,10 @@ type Player struct {
 	albumsList  []string          // álbuns distintos (preenchido pelo warmTags)
 	albumFirst  map[string]string // álbum → path da primeira ocorrência
 	albumCount  map[string]int    // álbum → total de faixas
+
+	// OnWarmed é chamado ao fim de cada warmPaths (tags/capas preenchidas).
+	// A UI usa para reconstruir índices que dependem do cache de tags.
+	OnWarmed func()
 }
 
 // tagPeek retorna o tag em cache sem ler o arquivo (seguro para a UI).
@@ -266,6 +270,9 @@ func (p *Player) warmPaths(cp []string, withIndices bool) {
 			p.computeArtists(cp)
 		}
 		p.saveTags()
+		if p.OnWarmed != nil {
+			p.OnWarmed()
+		}
 	}()
 }
 

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gioui.org/app"
+	"gioui.org/f32"
 	"gioui.org/io/event"
 	"gioui.org/io/system"
 	"gioui.org/op"
@@ -49,6 +50,11 @@ type plw struct {
 	plMenuOpen   int
 	plSel        int
 	plScrollAcc  float32
+
+	// arrasto de dedo p/ rolar lista/painéis (Android)
+	touchDown bool
+	touchLast f32.Point
+	touchAcc0 float32
 
 	// prompt de URL (item ADD do menu do rodapé)
 	urlMode bool
@@ -810,8 +816,38 @@ func (pl *plw) addPicked(dir bool) {
 		var pickedDir string
 		if androidUI() {
 			if dir {
-				// acesso total ao storage: varre o /sdcard (pede
-				// permissão na 1ª vez)
+				// com "acesso a todos os arquivos" (MANAGE_EXTERNAL_STORAGE)
+				// a varredura direta funciona e não depende do picker SAF,
+				// que em vários aparelhos (MIUI) abre a árvore vazia
+				if storagePermOK() {
+					if files = androidScanCard(); len(files) > 0 {
+						pl.addTracks(files)
+						return
+					}
+				}
+				// MediaStore: usa READ_MEDIA_AUDIO (já concedido) — funciona
+				// mesmo sem MANAGE_EXTERNAL_STORAGE e sem o picker SAF,
+				// que abre vazio no MIUI
+				if safPickMedia() {
+					if files = pickedFiles(); len(files) > 0 {
+						pl.addTracks(files)
+						return
+					}
+				}
+				// árvore de diretórios via SAF: o usuário escolhe a pasta
+				// raiz e o Java copia as faixas de áudio recursivamente
+				// p/ filesDir/imported (picked.txt)
+				if safPickTree() {
+					files = pickedFiles()
+					if len(files) > 0 {
+						if home, err := os.UserHomeDir(); err == nil {
+							pl.addDir(filepath.Join(home, "imported"))
+						}
+						pl.addTracks(files)
+					}
+					return
+				}
+				// fallback sem SAF: varre o /sdcard (pede permissão na 1ª vez)
 				if files = androidScanCard(); len(files) > 0 {
 					pl.addTracks(files)
 					return

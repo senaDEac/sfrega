@@ -18,3 +18,10 @@ Aplicação em **Go** multi-plataforma: Windows, Linux, macOS, Android, iOS.
   `su sena -c 'cd /mnt/Dados/projetos/sfrega && nohup env DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus ./sfrega >/home/sena/sfrega.log 2>&1 &'`
 - Android: `./build-android.sh` → `adb install -r sfrega.apk` → `adb shell monkey -p org.gioui.sfrega -c android.intent.category.LAUNCHER 1`.
 - Assinatura APK: `/tmp/debug.keystore` ou `$ANDROID_KEYSTORE`; se der `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, a keystore mudou — desinstalar antes (apaga dados do app).
+
+## Android — storage (testado no Mi 11 Lite / Android 14 / MIUI)
+- `MANAGE_EXTERNAL_STORAGE` pode constar `allow` no appops e `isExternalStorageManager()` retornar true, **mas o MIUI ainda nega leitura do `/sdcard`** — `WalkDir` retorna 0. Não confiar só na flag.
+- O picker SAF de árvore (`ACTION_OPEN_DOCUMENT_TREE`) abre **vazio** nesse aparelho (DocumentsUI mostra "Nenhum item" até na categoria Áudio).
+- **Solução que funciona**: `MediaStore.Audio` via Java (`scanMediaStore`, pickreq modo `"4"`) — usa `READ_MEDIA_AUDIO` já concedido, devolve paths `/storage/emulated/0/...` em `picked.txt`; playback por path funciona.
+- `run-as` tem domínio SELinux `runas_app` com acesso restrito ao `/sdcard` — falhas de permissão via run-as **não** representam o app real.
+- `adb shell` é uid 2000 (equivale ao Shizuku para diagnóstico); app é debuggable — configs em `files/.local/share/sfrega/configs/` via `run-as org.gioui.sfrega`.

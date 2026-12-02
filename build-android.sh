@@ -160,6 +160,7 @@ methods = '''
 		if (f.delete()) {
 			if ("3".equals(mode)) launchManageStorage();
 			else if ("2".equals(mode)) launchTreePicker();
+			else if ("4".equals(mode)) scanMediaStore();
 			else launchPicker();
 		}
 	}
@@ -204,12 +205,31 @@ methods = '''
 	private void launchTreePicker() {
 		try {
 			android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT_TREE);
-			i.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+			i.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION | android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+			// raiz inicial = armazenamento interno: sem isso o MIUI abre o
+			// picker vazio (só a pasta inicial, sem conteúdo)
+			i.putExtra("android.provider.extra.INITIAL_URI",
+				android.net.Uri.parse("content://com.android.externalstorage.documents/tree/primary%3A"));
 			startActivityForResult(i, 778);
 		} catch (Throwable t) { t.printStackTrace(); }
 	}
 
 	private static final String[] AUDIO_EXT = {".mp3",".wav",".ogg",".oga",".flac",".m4a",".aac",".opus",".wma",".aif",".aiff",".alac",".mp4",".mka",".ape"};
+
+	private static final String[] MUSIC_DIRS = {"music","musica","musicas","song","songs","canciones"};
+
+	// isMusicPath: true se algum segmento do path é nome de pasta de
+	// coleção musical — evita importar assets/ringtones de outros dirs.
+	private boolean isMusicPath(String path) {
+		if (path == null) return false;
+		String l = path.toLowerCase();
+		String[] segs = l.split("/");
+		for (int i = 0; i < segs.length; i++) {
+			for (int j = 0; j < MUSIC_DIRS.length; j++)
+				if (segs[i].equals(MUSIC_DIRS[j])) return true;
+		}
+		return false;
+	}
 
 	private boolean isAudioName(String name) {
 		if (name == null) return false;
@@ -254,6 +274,35 @@ methods = '''
 			}
 		} catch (Throwable ignored) {
 		} finally { if (c != null) c.close(); }
+	}
+
+	// scanMediaStore: modo "4" — consulta MediaStore.Audio (READ_MEDIA_AUDIO
+	// já concedido) e grava os paths em picked.txt. Independe de
+	// MANAGE_EXTERNAL_STORAGE e do picker SAF, que abre vazio no MIUI.
+	private void scanMediaStore() {
+		new Thread(new Runnable() { public void run() {
+			try {
+				StringBuilder sb = new StringBuilder();
+				android.database.Cursor c = getContentResolver().query(
+					android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+					new String[]{android.provider.MediaStore.Audio.Media.DATA},
+					null, null,
+					android.provider.MediaStore.Audio.Media.DATA + " ASC");
+				if (c != null) {
+					while (c.moveToNext()) {
+						String d = c.getString(0);
+						// MediaStore.Audio do MIUI vaza .mp4/.avi e pastas
+						// que não são de música — filtra ext + pasta musical
+						if (d != null && !d.isEmpty() && isAudioName(d) && isMusicPath(d))
+							sb.append(d).append("\\n");
+					}
+					c.close();
+				}
+				java.io.FileOutputStream pf = new java.io.FileOutputStream(
+					new java.io.File(getFilesDir(), "picked.txt"));
+				pf.write(sb.toString().getBytes()); pf.close();
+			} catch (Throwable t) { t.printStackTrace(); }
+		}}).start();
 	}
 
 	private void copyUris(java.util.ArrayList<android.net.Uri> uris) {

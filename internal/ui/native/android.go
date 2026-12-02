@@ -139,6 +139,28 @@ func safPick(dir bool) bool {
 	return os.WriteFile(p, []byte(mode), 0o644) == nil
 }
 
+// safPickTree pede à Activity o seletor de árvore de diretórios
+// (ACTION_OPEN_DOCUMENT_TREE): o usuário navega e escolhe a pasta raiz;
+// o Java coleta os arquivos de áudio recursivamente e grava picked.txt.
+func safPickTree() bool {
+	p := pickReqPath()
+	if p == "" {
+		return false
+	}
+	return os.WriteFile(p, []byte("2"), 0o644) == nil
+}
+
+// safPickMedia pede à Activity uma varredura do MediaStore.Audio (modo "4"):
+// usa READ_MEDIA_AUDIO (já concedido) e devolve os paths em picked.txt.
+// Não depende de MANAGE_EXTERNAL_STORAGE nem do picker SAF.
+func safPickMedia() bool {
+	p := pickReqPath()
+	if p == "" {
+		return false
+	}
+	return os.WriteFile(p, []byte("4"), 0o644) == nil
+}
+
 // sdcardReadable informa se o processo consegue listar o /sdcard
 // (requer MANAGE_EXTERNAL_STORAGE no Android 11+).
 func sdcardReadable() bool {

@@ -4,25 +4,25 @@ import "image"
 
 // Este arquivo expõe, sem alterar o comportamento existente, o que a UI
 // precisa para derivar metadados de listas que não são a ativa (Radio/Video).
+// Todas as funções são NÃO-BLOQUEANTES: leem apenas o cache de tags — faixas
+// ainda não aquecidas aparecem pelo nome do arquivo até o warmTags preencher
+// o cache (o hook OnWarmed avisa a UI para reconstruir os índices).
 
-// TagsForPath lê artista/título/álbum/gênero do caminho pelo cache
+// TagsForPath devolve artista/título/álbum/gênero do caminho pelo cache
 // compartilhado por path (mesmo cache de p.TagForPath interno).
 func (p *Player) TagsForPath(path string) (artist, title, album, genre string) {
-	t := p.tagForPath(path)
+	t, _ := p.tagPeek(path)
 	return t.Artist, t.Title, t.Album, t.Genre
 }
 
 // DisplayNameForPath devolve o nome de exibição da faixa e se veio de metadados.
 func (p *Player) DisplayNameForPath(path string) (string, bool) {
-	t := p.tagForPath(path)
+	t, _ := p.tagPeek(path)
 	return displayNameCached(t, path), t.Title != "" || t.Artist != ""
 }
 
-// CoverForPath devolve a capa da faixa (garante a tag no cache antes).
+// CoverForPath devolve a capa da faixa (nil até o warm extrair a arte).
 func (p *Player) CoverForPath(path string) image.Image {
-	if path != "" {
-		p.tagForPath(path)
-	}
 	return p.coverForPath(path)
 }
 
