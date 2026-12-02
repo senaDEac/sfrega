@@ -816,7 +816,42 @@ func (pl *plw) addPicked(dir bool) {
 		var pickedDir string
 		if androidUI() {
 			if dir {
-				// com "acesso a todos os arquivos" (MANAGE_EXTERNAL_STORAGE)
+				// 1) seletor de pastas (mesmo pickreq do eject): o Java
+				//    resolve a árvore SAF p/ o path real e grava em
+				//    picked.txt — paths reais permitem dedup exato e
+				//    registro do dir p/ re-varreduras, sem cópia.
+				if safPickTree() {
+					files = pickedFiles()
+					if files != nil {
+						// fallback SAF copiou p/ imported/: registra o
+						// dir p/ as re-varreduras acharem as cópias
+						if home, err := os.UserHomeDir(); err == nil {
+							imp := filepath.Join(home, "imported")
+							for _, f := range files {
+								if strings.HasPrefix(f, imp+string(filepath.Separator)) {
+									pl.addDir(imp)
+									break
+								}
+							}
+						}
+						var flat []string
+						for _, f := range files {
+							if st, err := os.Stat(f); err == nil && st.IsDir() {
+								pl.addDir(f)
+								flat = append(flat, audioFilesInDir(f)...)
+							} else {
+								flat = append(flat, f)
+							}
+						}
+						if len(flat) > 0 {
+							pl.addTracks(flat)
+						}
+						return
+					}
+					// picker não abriu (picked.txt nunca gravado):
+					// segue p/ os fallbacks de varredura abaixo
+				}
+				// 2) com "acesso a todos os arquivos" (MANAGE_EXTERNAL_STORAGE)
 				// a varredura direta funciona e não depende do picker SAF,
 				// que em vários aparelhos (MIUI) abre a árvore vazia
 				if storagePermOK() {
@@ -833,19 +868,6 @@ func (pl *plw) addPicked(dir bool) {
 						pl.addTracks(files)
 						return
 					}
-				}
-				// árvore de diretórios via SAF: o usuário escolhe a pasta
-				// raiz e o Java copia as faixas de áudio recursivamente
-				// p/ filesDir/imported (picked.txt)
-				if safPickTree() {
-					files = pickedFiles()
-					if len(files) > 0 {
-						if home, err := os.UserHomeDir(); err == nil {
-							pl.addDir(filepath.Join(home, "imported"))
-						}
-						pl.addTracks(files)
-					}
-					return
 				}
 				// fallback sem SAF: varre o /sdcard (pede permissão na 1ª vez)
 				if files = androidScanCard(); len(files) > 0 {

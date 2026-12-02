@@ -332,9 +332,43 @@ methods = '''
 		} catch (Throwable t) { t.printStackTrace(); }
 	}
 
+	// treeToPath resolve a URI de árvore SAF p/ o path real no storage
+	// (docId "primary:Musics/Rock" → /sdcard/Musics/Rock; volumes
+	// removíveis "0000-1234:dir" → /storage/0000-1234/dir). null = não
+	// resolveu → o caller cai na cópia via DocumentsContract.
+	private String treeToPath(android.net.Uri tree) {
+		try {
+			String docId = android.provider.DocumentsContract.getTreeDocumentId(tree);
+			if (docId == null) return null;
+			int c = docId.indexOf(':');
+			String vol = c >= 0 ? docId.substring(0, c) : "";
+			String path = c >= 0 ? docId.substring(c + 1) : docId;
+			path = android.net.Uri.decode(path);
+			if (path == null) path = "";
+			String base = null;
+			if ("primary".equals(vol)) base = "/sdcard";
+			else if (vol.matches("[0-9A-Fa-f-]{7,}")) base = "/storage/" + vol;
+			if (base == null) return null;
+			return path.isEmpty() ? base : base + "/" + path;
+		} catch (Throwable t) { return null; }
+	}
+
+	private void writePickedFile(String content) {
+		try {
+			java.io.FileOutputStream pf = new java.io.FileOutputStream(
+				new java.io.File(dataDir(), "picked.txt"));
+			pf.write(content.getBytes()); pf.close();
+		} catch (Throwable t) { t.printStackTrace(); }
+	}
+
 	@Override protected void onActivityResult(int req, int res, android.content.Intent data) {
 		super.onActivityResult(req, res, data);
-		if (res != RESULT_OK || data == null) return;
+		if (res != RESULT_OK || data == null) {
+			// cancel do seletor: picked.txt vazio p/ o Go sair do wait
+			// imediatamente (senão pickedFiles espera o timeout de 120s)
+			writePickedFile("");
+			return;
+		}
 		if (req == 777) {
 			final java.util.ArrayList<android.net.Uri> uris = new java.util.ArrayList<>();
 			if (data.getClipData() != null) {
@@ -355,7 +389,14 @@ methods = '''
 		}
 		if (req == 778) {
 			final android.net.Uri tree = data.getData();
-			if (tree == null) return;
+			if (tree == null) { writePickedFile(""); return; }
+			// resolve a árvore p/ path real do storage: o Go varre o dir
+			// direto — dedup por path real e sem cópia p/ imported/
+			final String real = treeToPath(tree);
+			if (real != null) {
+				writePickedFile(real + "\\n");
+				return;
+			}
 			try {
 				getContentResolver().takePersistableUriPermission(tree,
 					android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);

@@ -111,7 +111,9 @@ func pickedFiles() []string {
 	for time.Now().Before(deadline) {
 		if b, err := os.ReadFile(pickedPath()); err == nil {
 			_ = os.Remove(pickedPath())
-			var files []string
+			// slice não-nil mesmo vazio: o Java grava picked.txt vazio
+			// quando o usuário cancela o seletor — nil = picker não abriu
+			files := []string{}
 			for _, ln := range strings.Split(string(b), "\n") {
 				if ln = strings.TrimSpace(ln); ln != "" {
 					files = append(files, ln)
