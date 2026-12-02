@@ -126,6 +126,13 @@ public final class GioView extends SurfaceView implements Choreographer.FrameCal
 	private final float scrollYScale;
 	private final AccessibilityManager accessManager;
 	private int keyboardHint;
+	// fallback p/ "voltar" não consumido pelo Go: janelas que não são
+	// Activity (overlay WindowManager) não têm onBackPressed — sem isto
+	// o KEYCODE_BACK chega e morre no convertKeyCode
+	private Runnable onBackFallback;
+	// janela overlay não é alvo de IME: sem isso o InputMethodManager
+	// tenta ligar o teclado nela e o IME dos OUTROS apps não abre
+	private boolean noIme;
 
 	private long nhandle;
 
@@ -192,6 +199,15 @@ public final class GioView extends SurfaceView implements Choreographer.FrameCal
 	}
 
 	@Override public boolean onKeyDown(int keyCode, KeyEvent event) {
+		if (keyCode == KeyEvent.KEYCODE_BACK && event.getRepeatCount() == 0) {
+			if (backPressed()) {
+				return true;
+			}
+			if (onBackFallback != null) {
+				onBackFallback.run();
+				return true;
+			}
+		}
 		if (nhandle != 0) {
 			final int code = keyCode, ch = event.getUnicodeChar();
 			final long t = event.getEventTime();
@@ -499,7 +515,18 @@ public final class GioView extends SurfaceView implements Choreographer.FrameCal
 		}
 	}
 
+	public void setNoIme(boolean b) {
+		noIme = b;
+	}
+
+	@Override public boolean onCheckIsTextEditor() {
+		return !noIme;
+	}
+
 	@Override public InputConnection onCreateInputConnection(EditorInfo editor) {
+		if (noIme) {
+			return null;
+		}
 		Snippet snip = getSnippet();
 		editor.inputType = this.keyboardHint;
 		editor.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN | EditorInfo.IME_FLAG_NO_EXTRACT_UI;
@@ -522,13 +549,25 @@ public final class GioView extends SurfaceView implements Choreographer.FrameCal
 		restartInput();
 	}
 
+	// chamadas IME precisam rodar na thread da view (View.post usa o
+	// handler do AttachInfo = a thread dona do ViewRootImpl). O JNI as
+	// dispara da thread do Go — no overlay isso é uma HandlerThread
+	// separada e requestFocus/showSoftInput falham em silêncio.
 	void showTextInput() {
-		GioView.this.requestFocus();
-		imm.showSoftInput(GioView.this, 0);
+		GioView.this.post(new Runnable() {
+			@Override public void run() {
+				GioView.this.requestFocus();
+				imm.showSoftInput(GioView.this, 0);
+			}
+		});
 	}
 
 	void hideTextInput() {
-		imm.hideSoftInputFromWindow(getWindowToken(), 0);
+		GioView.this.post(new Runnable() {
+			@Override public void run() {
+				imm.hideSoftInputFromWindow(getWindowToken(), 0);
+			}
+		});
 	}
 
 	@Override protected boolean fitSystemWindows(Rect insets) {
@@ -625,6 +664,10 @@ public final class GioView extends SurfaceView implements Choreographer.FrameCal
 		}
 	}
 
+	public void setOnBackFallback(Runnable r) {
+		onBackFallback = r;
+	}
+
 	public boolean backPressed() {
 		if (nhandle == 0) {
 			return false;
@@ -636,15 +679,23 @@ public final class GioView extends SurfaceView implements Choreographer.FrameCal
 	}
 
 	void restartInput() {
-		imm.restartInput(this);
+		GioView.this.post(new Runnable() {
+			@Override public void run() { imm.restartInput(GioView.this); }
+		});
 	}
 
 	void updateSelection() {
-		int selStart = imeToUTF16(nhandle, imeSelectionStart(nhandle));
-		int selEnd = imeToUTF16(nhandle, imeSelectionEnd(nhandle));
-		int compStart = imeToUTF16(nhandle, imeComposingStart(nhandle));
-		int compEnd = imeToUTF16(nhandle, imeComposingEnd(nhandle));
-		imm.updateSelection(this, selStart, selEnd, compStart, compEnd);
+		// os natives leem estado Go — precisam rodar na thread do Go
+		// (a que chamou via JNI); só o imm.* vai p/ a thread da view
+		final int selStart = imeToUTF16(nhandle, imeSelectionStart(nhandle));
+		final int selEnd = imeToUTF16(nhandle, imeSelectionEnd(nhandle));
+		final int compStart = imeToUTF16(nhandle, imeComposingStart(nhandle));
+		final int compEnd = imeToUTF16(nhandle, imeComposingEnd(nhandle));
+		GioView.this.post(new Runnable() {
+			@Override public void run() {
+				imm.updateSelection(GioView.this, selStart, selEnd, compStart, compEnd);
+			}
+		});
 	}
 
 	void updateCaret(float m00, float m01, float m02, float m10, float m11, float m12, float caretX, float caretTop, float caretBase, float caretBottom) {

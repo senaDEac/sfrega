@@ -52,6 +52,9 @@ public class OverlayService extends Service {
 	private static final long PROC_START_WALL = System.currentTimeMillis()
 		- (android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime());
 
+	// dir de dados = mesmo do Go (Gio.dataDir: external files dir)
+	private File dataDir() { return Gio.dataDir(this); }
+
 	public static boolean canOverlay(Context c) {
 		return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(c);
 	}
@@ -60,7 +63,7 @@ public class OverlayService extends Service {
 
 	/** Chamado pela GioActivity: inicia o serviço se a flag existir e a permissão estiver ok. */
 	public static void maybeStart(Context c) {
-		boolean flag = new File(c.getFilesDir(), FLAG).exists();
+		boolean flag = new File(Gio.dataDir(c), FLAG).exists();
 		if (!flag) {
 			permAsked = false;
 			return;
@@ -107,11 +110,11 @@ public class OverlayService extends Service {
 		h.post(new Runnable() {
 			int tries;
 			@Override public void run() {
-				File ready = new File(getFilesDir(), "main.ready");
+				File ready = new File(dataDir(), "main.ready");
 				if ((ready.exists() && ready.lastModified() > PROC_START_WALL) || ++tries > 80) {
 					// flag pode ter desligado durante a espera — sem view
 					// não há o que parear; o próximo maybeStart tenta de novo
-					if (!new File(getFilesDir(), FLAG).exists()) {
+					if (!new File(dataDir(), FLAG).exists()) {
 						starting = false;
 						return;
 					}
@@ -135,6 +138,10 @@ public class OverlayService extends Service {
 			// do sistema não chega ao Go
 			view.setFocusable(true);
 			view.setFocusableInTouchMode(true);
+			// overlay não é editor de texto: não pode ser alvo do IME —
+			// caso contrário o teclado dos outros apps não abre com o
+			// overlay visível
+			view.setNoIme(true);
 			// círculo verde de feedback: aparece enquanto o dedo está na
 			// faixa de drag (toques ali são consumidos pelo Java e nunca
 			// chegam ao Go — sem isso o usuário não vê que acertou a área)
@@ -168,11 +175,15 @@ public class OverlayService extends Service {
 				: WindowManager.LayoutParams.TYPE_PHONE;
 			params = new WindowManager.LayoutParams(w, h, type,
 				WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+					| WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
 					| WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
 					| WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
 				PixelFormat.TRANSLUCENT);
-			// IME: sem NOT_FOCUSABLE a janela pode ter foco; ADJUST_NOTHING
-			// só exibe o teclado sem reposicionar o overlay
+			// NOT_FOCUSABLE: sem isso a janela overlay (sempre no topo e
+			// focável) vira o alvo de foco/IME do sistema e o teclado
+			// dos OUTROS apps não abre. Toques continuam chegando
+			// (NOT_TOUCH_MODAL), mas a janela nunca tem foco — teclas
+			// físicas e o gesto de voltar vão p/ o app de baixo.
 			params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
 				| WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED;
 			params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
@@ -185,6 +196,12 @@ public class OverlayService extends Service {
 			// recebe FrameEvents (w.started/w.visible ficam falsos)
 			view.start();
 			view.resume();
+			// gesto/botão "voltar": o Go não trata NameBack; na janela
+			// overlay (não é Activity, sem onBackPressed) o fallback
+			// fecha o overlay — mesmo efeito do clique longo no fechar
+			view.setOnBackFallback(new Runnable() {
+				@Override public void run() { overlayOff(); }
+			});
 			fadeIn();
 			view.setOnTouchListener(new View.OnTouchListener() {
 				private float downX, downY;
@@ -461,7 +478,7 @@ public class OverlayService extends Service {
 	private int mainWidth(int displayW) {
 		try {
 			String s = new String(java.nio.file.Files.readAllBytes(
-				new File(getFilesDir(), SIZE).toPath())).trim();
+				new File(dataDir(), SIZE).toPath())).trim();
 			int sp = s.indexOf(' ');
 			if (sp > 0) {
 				int w = Integer.parseInt(s.substring(0, sp));
@@ -477,11 +494,11 @@ public class OverlayService extends Service {
 	// Em background volta ao formato persistente (ovl.full) e à posição
 	// que o usuário deixou (savedY).
 	private boolean appFg() {
-		return new File(getFilesDir(), APPFG).exists();
+		return new File(dataDir(), APPFG).exists();
 	}
 
 	private boolean expandedNow() {
-		return appFg() || new File(getFilesDir(), FULL).exists();
+		return appFg() || new File(dataDir(), FULL).exists();
 	}
 
 	// posição do overlay antes do dock no player — restaurada ao voltar
@@ -537,7 +554,7 @@ public class OverlayService extends Service {
 
 	private void writeMenuTap() {
 		try {
-			new File(getFilesDir(), "ovl.menutap").createNewFile();
+			new File(dataDir(), "ovl.menutap").createNewFile();
 			android.util.Log.i("OvlSvc", "menutap gravado");
 		} catch (Throwable ignored) {}
 	}
@@ -555,7 +572,7 @@ public class OverlayService extends Service {
 	// toque curto no mostrador: flag p/ o Go alternar decorrido/restante
 	private void writeTimeTap() {
 		try {
-			File f = new File(getFilesDir(), "ovl.timetap");
+			File f = new File(dataDir(), "ovl.timetap");
 			f.delete();
 			f.createNewFile();
 		} catch (Throwable ignored) {}
@@ -565,7 +582,7 @@ public class OverlayService extends Service {
 	// garantir mtime novo — o poller dispara por mudança de lastModified
 	private void writeFgFlag() {
 		try {
-			File f = new File(getFilesDir(), "ovlfg.flag");
+			File f = new File(dataDir(), "ovlfg.flag");
 			f.delete();
 			f.createNewFile();
 		} catch (Throwable ignored) {}
@@ -593,9 +610,9 @@ public class OverlayService extends Service {
 	// O poller vê a flag sumir e faz fade-out; o Go fecha o ovlWin.
 	private void overlayOff() {
 		try {
-			new File(getFilesDir(), FLAG).delete();
-			new File(getFilesDir(), FULL).delete();
-			File off = new File(getFilesDir(), "ovl.off");
+			new File(dataDir(), FLAG).delete();
+			new File(dataDir(), FULL).delete();
+			File off = new File(dataDir(), "ovl.off");
 			off.delete();
 			off.createNewFile();
 			android.util.Log.i("OvlSvc", "overlayOff");
@@ -603,7 +620,7 @@ public class OverlayService extends Service {
 	}
 
 	private void toggleFull() {
-		File f = new File(getFilesDir(), FULL);
+		File f = new File(dataDir(), FULL);
 		boolean nowFull = f.exists();
 		if (nowFull) {
 			f.delete();
@@ -612,7 +629,7 @@ public class OverlayService extends Service {
 		}
 		try {
 			// o Go precisa de um frame p/ reler o flag; invalidar o overlay
-			new File(getFilesDir(), "ovl.flag").setLastModified(System.currentTimeMillis());
+			new File(dataDir(), "ovl.flag").setLastModified(System.currentTimeMillis());
 			postLayout(new Runnable() {
 				@Override public void run() {
 					params.height = heightFor(params.width);
@@ -627,7 +644,7 @@ public class OverlayService extends Service {
 		poller = new Handler(Looper.getMainLooper());
 		poller.postDelayed(new Runnable() {
 			@Override public void run() {
-				boolean flagOn = new File(getFilesDir(), FLAG).exists();
+				boolean flagOn = new File(dataDir(), FLAG).exists();
 				if (!flagOn) {
 					// fade-out antes de remover a view; se a flag voltar
 					// durante a animação, cancela e restaura alpha=1
@@ -687,7 +704,7 @@ public class OverlayService extends Service {
 				}
 				// pedido de seletor de arquivos (botão eject): traz a
 				// Activity p/ frente — ela abre o picker e grava picked.txt
-				java.io.File pr = new java.io.File(getFilesDir(), "pickreq.flag");
+				java.io.File pr = new java.io.File(dataDir(), "pickreq.flag");
 				if (pr.exists() && pr.lastModified() != lastPickMtime) {
 					lastPickMtime = pr.lastModified();
 					try {
@@ -698,7 +715,7 @@ public class OverlayService extends Service {
 				}
 				// pedido de foreground (botões da lupa): traz a Activity
 				// p/ frente SEM abrir o picker — flag separada do pickreq
-				java.io.File fg = new java.io.File(getFilesDir(), "ovlfg.flag");
+				java.io.File fg = new java.io.File(dataDir(), "ovlfg.flag");
 				if (fg.exists() && fg.lastModified() != lastFgMtime) {
 					lastFgMtime = fg.lastModified();
 					try {

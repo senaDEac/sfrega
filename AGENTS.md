@@ -24,4 +24,4 @@ Aplicação em **Go** multi-plataforma: Windows, Linux, macOS, Android, iOS.
 - O picker SAF de árvore (`ACTION_OPEN_DOCUMENT_TREE`) abre **vazio** nesse aparelho (DocumentsUI mostra "Nenhum item" até na categoria Áudio).
 - **Solução que funciona**: `MediaStore.Audio` via Java (`scanMediaStore`, pickreq modo `"4"`) — usa `READ_MEDIA_AUDIO` já concedido, devolve paths `/storage/emulated/0/...` em `picked.txt`; playback por path funciona.
 - `run-as` tem domínio SELinux `runas_app` com acesso restrito ao `/sdcard` — falhas de permissão via run-as **não** representam o app real.
-- `adb shell` é uid 2000 (equivale ao Shizuku para diagnóstico); app é debuggable — configs em `files/.local/share/sfrega/configs/` via `run-as org.gioui.sfrega`.
+- `adb shell` é uid 2000 (equivale ao Shizuku para diagnóstico); app é debuggable — dados em `/sdcard/Android/data/org.gioui.sfrega/` (raiz do pacote via `Gio.dataDir`, fallback p/ `files/` interno); configs em `.local/share/sfrega/configs/` abaixo dele.

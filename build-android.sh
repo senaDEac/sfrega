@@ -147,6 +147,8 @@ assert old in s, "ponto do runnable nao achado"
 s = s.replace(old, "checkPickReq(); updateStoragePerm(); " + old, 1)
 # metodos do seletor SAF antes do } final da classe
 methods = '''
+	private java.io.File dataDir() { return org.gioui.Gio.dataDir(this); }
+
 	private void checkPickReq() {
 		java.io.File f = new java.io.File(getFilesDir(), "pickreq.flag");
 		if (!f.exists()) return;
@@ -374,6 +376,8 @@ assert t.endswith("}"), "fim de classe nao achado"
 s = t[: t.rfind("}")] + methods
 open(p, "w").write(s)
 PY3
+# flags/arquivos auxiliares no mesmo dir do Go (Gio.dataDir = external files dir)
+sed -i 's/getFilesDir()/dataDir()/g' "$WORK/src/org/gioui/GioActivity.java"
 javac --release 8 -nowarn -cp "$AJ" -d "$WORK/classes" "$WORK"/src/org/gioui/*.java
 "$BT/d8" --lib "$AJ" --output "$WORK/dex" "$WORK"/classes/org/gioui/*.class
 
