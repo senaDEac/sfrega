@@ -130,6 +130,11 @@ public class OverlayService extends Service {
 		try {
 			wm = (WindowManager) getSystemService(WINDOW_SERVICE);
 			view = new GioView(this);
+			// janela overlay pode ter foco: sem isso o IME não tem alvo
+			// (teclado não abre p/ campos de texto) e o gesto de voltar
+			// do sistema não chega ao Go
+			view.setFocusable(true);
+			view.setFocusableInTouchMode(true);
 			// círculo verde de feedback: aparece enquanto o dedo está na
 			// faixa de drag (toques ali são consumidos pelo Java e nunca
 			// chegam ao Go — sem isso o usuário não vê que acertou a área)
@@ -166,6 +171,10 @@ public class OverlayService extends Service {
 					| WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
 					| WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
 				PixelFormat.TRANSLUCENT);
+			// IME: sem NOT_FOCUSABLE a janela pode ter foco; ADJUST_NOTHING
+			// só exibe o teclado sem reposicionar o overlay
+			params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+				| WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED;
 			params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
 			// posição inicial = exatamente onde o player está na janela
 			// principal: base da status bar, largura total (x=0 pelo gravity)
@@ -481,7 +490,9 @@ public class OverlayService extends Service {
 	// região do cluster "2x/1x + fechar" — os botões são decorativos e o
 	// clique alterna compacto ↔ expandido (toggle do ovl.full). A zona
 	// cobre o cluster inteiro (não só o glifo) p/ facilitar o toque:
-	// - compacto: sprites em x247-259 e x261-273, barra de 275x18
+	// - compacto: sprites em x247-259 e x261-273, barra de 275x18.
+	//   Os sliders de volume/balance do Go ocupam x203-263 — a zona de
+	//   fechar foi encolhida p/ x>=264 p/ não engolir os toques deles.
 	// - expandido: botões da titlebar em x254-263 e x264-273 (o de
 	//   minimizar em x244-253 mantém a ação do Go)
 	private boolean inCloseZone(MotionEvent ev) {
@@ -490,7 +501,7 @@ public class OverlayService extends Service {
 		if (expandedNow()) {
 			return lx >= 254 && lx <= 275 && ly >= 0 && ly <= 16;
 		}
-		return lx >= 246 && lx <= 275 && ly >= 0 && ly <= 18;
+		return lx >= 264 && lx <= 275 && ly >= 0 && ly <= 18;
 	}
 
 	private void toggleFull() {

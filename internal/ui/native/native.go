@@ -195,6 +195,8 @@ type uiState struct {
 	ovlSpecPeaks    [spectrum.Bands]float32
 	ovlSpecCap      [spectrum.Bands]float32
 	ovlLupa         lupa
+	ovlTimeBtn      uibtn // caixa de tempo da barra compacta
+	ovlTimeRemain   bool  // toque alterna decorrido ↔ restante
 
 	// widgets EQ
 	eqSliders                       [10]fader

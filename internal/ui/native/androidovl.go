@@ -1,6 +1,7 @@
 package native
 
 import (
+	"fmt"
 	"image"
 	"image/color"
 	"os"
@@ -319,12 +320,14 @@ func (ui *uiState) ovlBar(gtx layout.Context, r image.Rectangle) {
 		fn  func()
 	}
 	postP := func(fn func()) { ui.ovlPostP(fn) }
+	// cluster encostado: prev+play+pause+stop+next um ao lado do outro
+	cx := blkX0 + gap - 5
 	btns := []tb{
-		{&ui.ovlBtns[0], blkX0, 0, 23, func() { postP(func() { ui.p.Prev(); ui.p.Play() }) }},
-		{&ui.ovlBtns[1], blkX0 + btnW + gap, 23, 23, func() { postP(func() { ui.p.Play() }) }},
-		{&ui.ovlBtns[2], blkX0 + 2*(btnW+gap), 46, 23, func() { postP(func() { ui.p.Pause() }) }},
-		{&ui.ovlBtns[3], blkX0 + 3*(btnW+gap), 69, 23, func() { postP(func() { ui.p.Pause(); _ = ui.p.SeekFraction(0) }) }},
-		{&ui.ovlBtns[4], blkX0 + 4*(btnW+gap), 92, 22, func() { postP(func() { ui.p.Next(); ui.p.Play() }) }},
+		{&ui.ovlBtns[0], cx, 0, 23, func() { postP(func() { ui.p.Prev(); ui.p.Play() }) }},
+		{&ui.ovlBtns[1], cx + btnW, 23, 23, func() { postP(func() { ui.p.Play() }) }},
+		{&ui.ovlBtns[2], cx + 2*btnW, 46, 23, func() { postP(func() { ui.p.Pause() }) }},
+		{&ui.ovlBtns[3], cx + 3*btnW, 69, 23, func() { postP(func() { ui.p.Pause(); _ = ui.p.SeekFraction(0) }) }},
+		{&ui.ovlBtns[4], cx + 4*btnW, 92, 22, func() { postP(func() { ui.p.Next(); ui.p.Play() }) }},
 	}
 	for _, b := range btns {
 		if ui.spriteBtn(gtx, b.b, "CBUTTONS", R(b.x, 1, btnW, 17),
@@ -333,14 +336,58 @@ func (ui *uiState) ovlBar(gtx layout.Context, r image.Rectangle) {
 		}
 	}
 
-	// ---- VU spectrum (antes do 2x/1x) ----
-	specR := R(207, 1, 36, 16)
-	ui.spectrumDrawP(gtx, specR, &ui.ovlSpecPeaks, &ui.ovlSpecCap)
+	// ---- espectro VU + contador de tempo: iguais ao shadeBar do
+	// desktop (mesmo tamanho/características), adaptados p/ widgets ovl
+	ui.spectrumDrawP(gtx, R(183, 1, 36, 16), &ui.ovlSpecPeaks, &ui.ovlSpecCap)
 
-	// ---- 2x/1x e fechar: DESABILITADOS na barra compacta — desenhados
-	// como sprite estático, sem widget de clique (só a janela cheia os usa)
-	ui.sprFit(gtx, "TITLEBAR", R(0, 18, 9, 9), R(247, 3, 12, 12))
-	ui.sprFit(gtx, "TITLEBAR", R(18, 0, 9, 9), R(261, 3, 12, 12))
+	// caixa de tempo 43x15: clique alterna decorrido ↔ restante
+	fillRect(gtx.Ops, R(220, 2, 43, 15), color.NRGBA{R: 0, G: 0, B: 0, A: 0xFF})
+	if ui.button(gtx, &ui.ovlTimeBtn, R(220, 2, 43, 15),
+		func(gtx layout.Context, down bool) {}) {
+		ui.ovlTimeRemain = !ui.ovlTimeRemain
+	}
+	if dur := ui.p.Duration(); dur > 0 {
+		var s string
+		if ui.ovlTimeRemain {
+			rem := int((dur - ui.p.Position()).Seconds())
+			if rem < 0 {
+				rem = 0
+			}
+			s = fmt.Sprintf("-%d:%02d", rem/60, rem%60)
+		} else {
+			el := int(ui.p.Position().Seconds())
+			if el < 0 {
+				el = 0
+			}
+			s = fmt.Sprintf("%d:%02d", el/60, el%60)
+		}
+		w := 0
+		for _, r := range s {
+			if r >= '0' && r <= '9' {
+				w += 8
+			} else {
+				w += 5
+			}
+		}
+		x := 220 + 2 + (38-w)/2
+		y := 3
+		green := color.NRGBA{R: 0, G: 0xFF, B: 0, A: 0xFF}
+		for _, r := range s {
+			gw := 5
+			switch {
+			case r >= '0' && r <= '9':
+				gw = 8
+				ui.sprFit(gtx, "NUMBERS", R(int(r-'0')*9, 0, 9, 13),
+					image.Rect(x, y, x+gw, y+13))
+			case r == '-':
+				fillRect(gtx.Ops, image.Rect(x+1, y+6, x+4, y+7), green)
+			case r == ':':
+				fillRect(gtx.Ops, image.Rect(x+2, y+3, x+3, y+5), green)
+				fillRect(gtx.Ops, image.Rect(x+2, y+8, x+3, y+10), green)
+			}
+			x += gw
+		}
+	}
 }
 
 // ---- modo expandido: clone visual do player completo ----
