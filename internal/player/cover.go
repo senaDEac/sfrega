@@ -2,6 +2,7 @@ package player
 
 import (
 	"crypto/sha1"
+	"embed"
 	"encoding/hex"
 	"image"
 	_ "image/gif"
@@ -18,31 +19,49 @@ import (
 
 const coverSize = 40
 
+//go:embed no-music.png
+var noMusicFS embed.FS
+
 var (
 	noMusicImg  image.Image
 	noMusicOnce sync.Once
 )
 
-// noMusicCover retorna o placeholder images/no-music.png (40x40), se existir.
+// scaleCover reduz img p/ coverSize×coverSize.
+func scaleCover(img image.Image) image.Image {
+	dst := image.NewNRGBA(image.Rect(0, 0, coverSize, coverSize))
+	xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, img.Bounds(), xdraw.Over, nil)
+	return dst
+}
+
+// noMusicCover retorna o placeholder de faixa sem capa. Ordem de
+// preferência: assets/no-music.png do usuário → images/no-music.png →
+// PNG embutido no binário.
 func noMusicCover() image.Image {
 	noMusicOnce.Do(func() {
 		home, err := os.UserHomeDir()
-		if err != nil {
-			return
+		if err == nil {
+			for _, rel := range []string{
+				filepath.Join("assets", "no-music.png"),
+				filepath.Join("images", "no-music.png"),
+			} {
+				fp := filepath.Join(home, ".local", "share", "sfrega", rel)
+				if f, err := os.Open(fp); err == nil {
+					if img, _, err := image.Decode(f); err == nil {
+						noMusicImg = scaleCover(img)
+						_ = f.Close()
+						return
+					}
+					_ = f.Close()
+				}
+			}
 		}
-		fp := filepath.Join(home, ".local", "share", "sfrega", "images", "no-music.png")
-		f, err := os.Open(fp)
-		if err != nil {
-			return
+		if f, err := noMusicFS.Open("no-music.png"); err == nil {
+			defer f.Close()
+			if img, _, err := image.Decode(f); err == nil {
+				noMusicImg = scaleCover(img)
+			}
 		}
-		defer f.Close()
-		img, _, err := image.Decode(f)
-		if err != nil {
-			return
-		}
-		dst := image.NewNRGBA(image.Rect(0, 0, coverSize, coverSize))
-		xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, img.Bounds(), xdraw.Over, nil)
-		noMusicImg = dst
 	})
 	return noMusicImg
 }
