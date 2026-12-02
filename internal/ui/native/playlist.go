@@ -1948,7 +1948,7 @@ func (pl *plw) plBottom(gtx layout.Context, winW, winH, botY int, tracks []strin
 
 	// tiles do rodapé
 	pl.ui.spr(gtx, "PLEDIT", R(0, 72, 125, 38), R(0, botY, 125, 38))
-	pl.ui.spr(gtx, "PLEDIT", R(126, 72, 150, 38), R(winW-150, botY, 150, 38))
+
 	if winW > 280 {
 		pl.ui.spr(gtx, "PLEDIT", R(179, 0, 25, 38), R(125, botY, winW-275, 38))
 	}
@@ -2070,6 +2070,10 @@ func (pl *plw) plBottom(gtx layout.Context, winW, winH, botY int, tracks []strin
 		}
 	}
 
+	// borda verde contornando o conjunto de 4 botões da esquerda
+	// (ADD/REM/SEL/MISC: x11-123, y botY+8..botY+26 + margem 2px)
+	rectBorder(gtx, image.Rect(9, botY+6, 125, botY+28), colPLText)
+
 	// ---- prompt de URL (item ADD): campo de texto sobre o rodapé ----
 	if pl.urlMode {
 		er := R(plMenuX, botY+4, 4*29+66, 30)
@@ -2115,9 +2119,9 @@ func (pl *plw) plBottom(gtx layout.Context, winW, winH, botY int, tracks []strin
 	}
 
 	// ---- lado direito do rodapé (150px) ----
-	rx := winW - 150
+	rx := winW - 200
 	// cobre a caixa preta do indicador de tempo (sprite PLEDIT) com a cor do fundo local
-	fillRect(gtx.Ops, image.Rect(rx+4, botY+8, rx+96, botY+18), color.NRGBA{R: 40, G: 40, B: 63, A: 0xFF})
+	fillRect(gtx.Ops, image.Rect(rx+4, botY-192, rx+96, botY-182), color.NRGBA{R: 40, G: 40, B: 63, A: 0xFF})
 
 	// botões de transporte 10x10 (CBUTTONS escalado)
 	type tbtn struct {
@@ -2134,14 +2138,14 @@ func (pl *plw) plBottom(gtx layout.Context, winW, winH, botY int, tracks []strin
 		{&pl.btnPLNext, 92, 22, func() { pl.next(); pl.play() }},
 	}
 	for i, b := range tbtns {
-		dst := R(rx+3+i*10, botY+22, 10, 10)
+		dst := R(rx+3+i*10, botY-178, 10, 10)
 		if pl.ui.spriteBtn(gtx, b.b, "CBUTTONS", dst,
 			R(b.col, 0, b.w, 18), R(b.col, 18, b.w, 18)) {
 			b.fn()
 		}
 	}
 	// eject
-	if pl.ui.spriteBtn(gtx, &pl.btnPLEject, "CBUTTONS", R(rx+53, botY+22, 10, 10),
+	if pl.ui.spriteBtn(gtx, &pl.btnPLEject, "CBUTTONS", R(rx+53, botY-178, 10, 10),
 		R(114, 0, 22, 16), R(114, 16, 22, 16)) {
 		pl.pause()
 		_ = pl.seek(0)
@@ -2186,8 +2190,40 @@ func (pl *plw) plBottom(gtx layout.Context, winW, winH, botY int, tracks []strin
 		}
 	}
 
+	// borda amarela no conjunto da direita: mini caixa preta + botões
+	// de transporte/eject (rx..rx+96, botY+8..botY+32 + margem 2px)
+	rectBorder(gtx, image.Rect(rx-2, botY-194, rx+98, botY-166),
+		color.NRGBA{R: 0xFF, G: 0xFF, B: 0x00, A: 0xFF})
+
+	// borda vermelha no botão LIST (totalmente à direita do rodapé)
+	rectBorder(gtx, image.Rect(lx-2, ly-2, lx+27, ly+20),
+		color.NRGBA{R: 0xFF, G: 0x30, B: 0x30, A: 0xFF})
+
+	// sprite PLEDIT (227,72-277,110) bem à direita do rodapé
+	pl.ui.spr(gtx, "PLEDIT", image.Rect(227, 72, 277, 110),
+		image.Rect(winW-49, botY, winW+1, botY+38))
+
+	// filete PLEDIT coluna 66 (y72-110) esticado nas colunas 66-101 do quadro branco
+	pl.ui.sprFit(gtx, "PLEDIT", image.Rect(66, 72, 67, 110),
+		image.Rect(winW-84, botY, winW-49, botY+38))
+
+	// filete PLEDIT coluna 96 (y72-110) esticado nas colunas 36-67 do quadro branco
+	pl.ui.sprFit(gtx, "PLEDIT", image.Rect(96, 72, 97, 110),
+		image.Rect(winW-114, botY, winW-83, botY+38))
+
+	// filete PLEDIT coluna 124 (y72-110) esticado nas colunas 0-37 do quadro branco
+	pl.ui.sprFit(gtx, "PLEDIT", image.Rect(124, 72, 125, 110),
+		image.Rect(winW-150, botY, winW-113, botY+38))
+
+
+
+
+	// borda laranja no conjunto de botões assado no tile, à esquerda do LIST
+	rectBorder(gtx, image.Rect(winW-151, botY-94, winW-50, botY-66),
+		color.NRGBA{R: 0xFF, G: 0xA0, B: 0x00, A: 0xFF})
+
 	// barra de progresso no espaço liberado à direita (antiga caixa do time)
-	barR := image.Rect(winW-144, botY+8, winW-55, botY+18)
+	barR := image.Rect(winW-194, botY-192, winW-105, botY-182)
 	if barR.Min.X > plMenuX+4*29+72 {
 		pl.plPosBar(gtx, barR)
 	}
