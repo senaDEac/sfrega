@@ -369,7 +369,12 @@ public class OverlayService extends Service {
 								}
 							} else if (tap) {
 								float tx = ev.getRawX(), ty = ev.getRawY();
-								if (now - lastTapAt < 450
+								if (inAlcaZone(ev)) {
+									// alça (3 tracinhos) no centro da strip:
+									// toque simples alterna compacto↔expandido
+									toggleFull();
+									lastTapAt = 0;
+								} else if (now - lastTapAt < 450
 									&& Math.abs(tx - lastTapX) < 40
 									&& Math.abs(ty - lastTapY) < 40) {
 									toggleFull();
@@ -557,6 +562,18 @@ public class OverlayService extends Service {
 			new File(dataDir(), "ovl.menutap").createNewFile();
 			android.util.Log.i("OvlSvc", "menutap gravado");
 		} catch (Throwable ignored) {}
+	}
+
+	// alça do modo compacto: os 3 tracinhos que o Go desenha no centro da
+	// strip de drag (dy ≈ meio da faixa, dx ≈ lw/2). O glifo é minusculo
+	// (~19x2 lógicos), então a zona de toque é bem maior: miolo central
+	// da strip. Toque simples nela alterna compacto ↔ expandido.
+	private boolean inAlcaZone(MotionEvent ev) {
+		if (expandedNow() || appFg()) return false;
+		if (ev.getY() <= params.height - DRAG_PX) return false;
+		float s = params.width / 275f;
+		float lx = ev.getX() / s;
+		return lx >= 90 && lx <= 185;
 	}
 
 	// mostrador de tempo da barra compacta (Go desenha em R(220,2,43,15)

@@ -263,22 +263,23 @@ func (ui *uiState) layoutOvl(gtx layout.Context, e app.FrameEvent) {
 		ui.ovlBar(gtx, image.Rect(0, 0, 275, 18))
 		borderR = image.Rect(0, 0, 275, 18)
 		dot := color.NRGBA{R: 0xCC, G: 0xCC, B: 0xD4, A: 0xDD}
-		dy := 18 + (lh-18)/2 - 1
-		dx0 := lw/2 - 9
+		dy := 18 + (lh-18-3)/2
+		dx0 := lw/2 - 13
 		for i := 0; i < 3; i++ {
-			cx := dx0 + i*7
-			fillRect(gtx.Ops, image.Rect(cx, dy, cx+5, dy+2), dot)
+			cx := dx0 + i*9
+			fillRect(gtx.Ops, image.Rect(cx, dy, cx+6, dy+3), dot)
 		}
 	}
 	ui.ovlStateBorder(gtx, borderR)
 }
 
 // ovlStateBorder desenha a borda de estado do overlay: verde fixa
-// enquanto ligado; vermelha por ~450ms após o último toggle (feedback).
+// enquanto ligado E o app em foreground (some ao ir p/ outro app);
+// vermelha por ~450ms após o último toggle (feedback).
 // Com o overlay desligado só aparece durante o flash vermelho.
 func (ui *uiState) ovlStateBorder(gtx layout.Context, r image.Rectangle) {
 	red := time.Since(time.Unix(0, ui.ovlFlashAt.Load())) < 450*time.Millisecond
-	if !ui.ovlOpen.Load() && !red {
+	if !(ui.ovlOpen.Load() && appFg()) && !red {
 		return
 	}
 	c := color.NRGBA{R: 0x30, G: 0xD0, B: 0x40, A: 0xFF}
