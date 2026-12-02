@@ -195,8 +195,7 @@ type uiState struct {
 	ovlSpecPeaks    [spectrum.Bands]float32
 	ovlSpecCap      [spectrum.Bands]float32
 	ovlLupa         lupa
-	ovlTimeBtn      uibtn // caixa de tempo da barra compacta
-	ovlTimeRemain   bool  // toque alterna decorrido ↔ restante
+	ovlTimeRemain   atomic.Bool // toque alterna decorrido ↔ restante
 
 	// widgets EQ
 	eqSliders                       [10]fader
@@ -1260,6 +1259,13 @@ func Run(p *player.Player, musicDirs []string) error {
 				if _, err := os.Stat(ovlMenuTapPath()); err == nil {
 					_ = os.Remove(ovlMenuTapPath())
 					ui.ovlPost(ui.toggleMenu)
+				}
+				// ovl.timetap: toque curto no mostrador de tempo da
+				// barra compacta — o Java consome a zona inteira, então
+				// o toggle decorrido/restante vem por arquivo-sinal
+				if _, err := os.Stat(ovlTimeTapPath()); err == nil {
+					_ = os.Remove(ovlTimeTapPath())
+					ui.ovlTimeRemain.Store(!ui.ovlTimeRemain.Load())
 				}
 			}
 		}()

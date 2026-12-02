@@ -90,6 +90,17 @@ func ovlFullOn() bool {
 	return err == nil
 }
 
+// ovlTimeTapPath é o arquivo-sinal do toque curto no mostrador de tempo
+// da barra compacta: o Java consome a zona (tap = flag, longo = toggle
+// do ovl.full) e o Go alterna decorrido/restante ao ver o arquivo.
+func ovlTimeTapPath() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = "/tmp"
+	}
+	return filepath.Join(home, "ovl.timetap")
+}
+
 // mainReadyPath é o arquivo-sinal escrito pelo Go após o primeiro frame da
 // janela principal: prova que winMain já consumiu o pareamento FIFO do
 // rendezvous Gio. O OverlayService só cria seu GioView depois disso — sem
@@ -340,15 +351,13 @@ func (ui *uiState) ovlBar(gtx layout.Context, r image.Rectangle) {
 	// desktop (mesmo tamanho/características), adaptados p/ widgets ovl
 	ui.spectrumDrawP(gtx, R(183, 1, 36, 16), &ui.ovlSpecPeaks, &ui.ovlSpecCap)
 
-	// caixa de tempo 43x15: clique alterna decorrido ↔ restante
+	// caixa de tempo 43x15: o toque é consumido pelo Java (inTimeZone) —
+	// tap curto grava ovl.timetap (poller alterna ovlTimeRemain) e o
+	// long-press alterna compacto↔expandido via toggleFull
 	fillRect(gtx.Ops, R(220, 2, 43, 15), color.NRGBA{R: 0, G: 0, B: 0, A: 0xFF})
-	if ui.button(gtx, &ui.ovlTimeBtn, R(220, 2, 43, 15),
-		func(gtx layout.Context, down bool) {}) {
-		ui.ovlTimeRemain = !ui.ovlTimeRemain
-	}
 	if dur := ui.p.Duration(); dur > 0 {
 		var s string
-		if ui.ovlTimeRemain {
+		if ui.ovlTimeRemain.Load() {
 			rem := int((dur - ui.p.Position()).Seconds())
 			if rem < 0 {
 				rem = 0

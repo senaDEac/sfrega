@@ -200,10 +200,18 @@ public class OverlayService extends Service {
 				// pointerIds dos gestos do Java: sem isso um ACTION_UP de
 				// OUTRO dedo (ex.: botão do Go) era consumido como fim de
 				// drag e o Release nunca chegava — botão ficava preso.
-				private int dragId = -1, closeId = -1;
+				private int dragId = -1, closeId = -1, timeId = -1;
+				// timeTouch: dedo segurado no mostrador de tempo (toque
+				// curto = alterna decorrido/restante via flag; longo =
+				// toggle compacto↔expandido). goDown: toque entregue ao
+				// Go — o círculo verde precisa ser escondido no UP.
+				private boolean timeTouch, goDown;
 				@Override public boolean onTouch(View v, MotionEvent ev) {
 					switch (ev.getAction()) {
 					case MotionEvent.ACTION_DOWN:
+						// círculo verde de feedback em QUALQUER toque sobre
+						// o player — segurança visual p/ o usuário
+						showCircle(ev.getRawX(), ev.getRawY());
 						if (inCloseZone(ev)) {
 							// botão fechar: só visual — círculo + toggle
 							closeTouch = true;
@@ -211,7 +219,20 @@ public class OverlayService extends Service {
 							showCircle(ev.getRawX(), ev.getRawY());
 							return true;
 						}
-						if (!inDragZone(ev)) return false;
+						if (inTimeZone(ev)) {
+							// mostrador de tempo: consome o toque — o UP
+							// decide entre tap (flag p/ o Go) e long-press
+							// (toggleFull). Sem isso o Go veria Press sem
+							// Release quando o long-press disparasse.
+							timeTouch = true;
+							timeId = ev.getPointerId(ev.getActionIndex());
+							downAt = System.currentTimeMillis();
+							return true;
+						}
+						if (!inDragZone(ev)) {
+							goDown = true; // passa ao Go; círculo some no UP
+							return false;
+						}
 						downX = ev.getRawX(); downY = ev.getRawY();
 						startY = params.y;
 						downAt = System.currentTimeMillis();
@@ -227,6 +248,7 @@ public class OverlayService extends Service {
 						return false;
 					case MotionEvent.ACTION_MOVE:
 						if (closeTouch) return true;
+						if (timeTouch) return true; // consome: nada de drag aqui
 						if (!dragging) return false;
 						// posição do dedo que arrasta (pode haver outros)
 						int didx = ev.findPointerIndex(dragId);
@@ -283,7 +305,26 @@ public class OverlayService extends Service {
 							}
 							return true;
 						}
-						if (!dragging) return false; // dedo do Go: RELEASE!
+						if (timeTouch) {
+							timeTouch = false; timeId = -1;
+							hideCircle();
+							if (ev.getAction() == MotionEvent.ACTION_UP) {
+								// toque curto = alterna tempo; segurado =
+								// alterna compacto ↔ expandido
+								if (System.currentTimeMillis() - downAt < 500) {
+									writeTimeTap();
+								} else {
+									toggleFull();
+								}
+							}
+							return true;
+						}
+						if (!dragging) {
+							// dedo do Go: RELEASE! — esconde o círculo que
+							// o DOWN mostrou p/ qualquer toque
+							if (goDown) { goDown = false; hideCircle(); }
+							return false;
+						}
 						if (ev.getAction() == MotionEvent.ACTION_UP) {
 							// toque rápido sem arraste: duplo-toque na faixa
 							// alterna shade/normal (arquivo ovl.full)
@@ -292,9 +333,13 @@ public class OverlayService extends Service {
 							boolean tap = now - downAt < 400 && Math.abs(dx) < 24 && Math.abs(dy) < 24;
 							if (tap && waveZone) {
 								// zona wave+logo: toque no botão wave (x<=26
-								// lógicos) pede menu ao Go via arquivo-sinal;
-								// o resto é decoração (só círculo+drag)
-								if (downLX <= 26) writeMenuTap();
+								// lógicos) pede menu ao Go via arquivo-sinal e
+								// traz o app p/ frente; o resto é decoração
+								// (só círculo+drag)
+								if (downLX <= 26) {
+									writeMenuTap();
+									writeFgFlag();
+								}
 							} else if (tap) {
 								float tx = ev.getRawX(), ty = ev.getRawY();
 								if (now - lastTapAt < 450
@@ -484,6 +529,35 @@ public class OverlayService extends Service {
 		try {
 			new File(getFilesDir(), "ovl.menutap").createNewFile();
 			android.util.Log.i("OvlSvc", "menutap gravado");
+		} catch (Throwable ignored) {}
+	}
+
+	// mostrador de tempo da barra compacta (Go desenha em R(220,2,43,15)
+	// → lx 220-263, ly 0-18). Só no compacto: expandido/app em foreground
+	// não mostram essa caixa.
+	private boolean inTimeZone(MotionEvent ev) {
+		if (expandedNow() || appFg()) return false;
+		float s = params.width / 275f;
+		float lx = ev.getX() / s, ly = ev.getY() / s;
+		return lx >= 220 && lx <= 263 && ly >= 0 && ly <= 18;
+	}
+
+	// toque curto no mostrador: flag p/ o Go alternar decorrido/restante
+	private void writeTimeTap() {
+		try {
+			File f = new File(getFilesDir(), "ovl.timetap");
+			f.delete();
+			f.createNewFile();
+		} catch (Throwable ignored) {}
+	}
+
+	// mesmo efeito do ovlfg.flag escrito pelo Go (lupa): delete+create p/
+	// garantir mtime novo — o poller dispara por mudança de lastModified
+	private void writeFgFlag() {
+		try {
+			File f = new File(getFilesDir(), "ovlfg.flag");
+			f.delete();
+			f.createNewFile();
 		} catch (Throwable ignored) {}
 	}
 
