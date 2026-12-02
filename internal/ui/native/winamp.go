@@ -52,7 +52,8 @@ func (ui *uiState) layoutMain(gtx layout.Context) {
 		ui.winMain.Perform(system.ActionClose)
 	}
 	if androidUI() {
-		// botões de janela no Android: tocar ou segurar alterna o overlay
+		// canto superior direito: toque simples alterna o overlay
+		// (era clique longo de 2s — trocado a pedido)
 		shadeBtnZone(gtx, R(243, 0, 32, 11), &ui.shadeBtns, &ui.tagShadeClose,
 			zoneAct{1e9, ui.toggleOverlay},
 		)

@@ -213,9 +213,13 @@ public class OverlayService extends Service {
 						// o player — segurança visual p/ o usuário
 						showCircle(ev.getRawX(), ev.getRawY());
 						if (inCloseZone(ev)) {
-							// botão fechar: só visual — círculo + toggle
+							// botão fechar: só visual — círculo + toggle.
+							// Toque curto alterna compacto↔expandido; clique
+							// longo (3s, igual ao canto do player) desliga
+							// o overlay de vez.
 							closeTouch = true;
 							closeId = ev.getPointerId(ev.getActionIndex());
+							downAt = System.currentTimeMillis();
 							showCircle(ev.getRawX(), ev.getRawY());
 							return true;
 						}
@@ -297,11 +301,17 @@ public class OverlayService extends Service {
 						if (closeTouch) {
 							closeTouch = false; closeId = -1;
 							hideCircle();
-							// clique no "fechar": alterna compacto ↔ expandido
-							// (o botão é só visual nos dois modos — o Java
-							// assume o toggle do ovl.full)
+							// clique no "fechar": toque curto alterna
+							// compacto ↔ expandido (toggle do ovl.full);
+							// em foreground o expandido é forçado, então o
+							// curto desliga o overlay — mesmo gesto do canto
+							// do player. Clique longo desliga sempre.
 							if (ev.getAction() == MotionEvent.ACTION_UP) {
-								toggleFull();
+								if (System.currentTimeMillis() - downAt >= 2000 || appFg()) {
+									overlayOff();
+								} else {
+									toggleFull();
+								}
 							}
 							return true;
 						}
@@ -576,6 +586,20 @@ public class OverlayService extends Service {
 			return lx >= 254 && lx <= 275 && ly >= 0 && ly <= 16;
 		}
 		return lx >= 264 && lx <= 275 && ly >= 0 && ly <= 18;
+	}
+
+	// desliga o overlay por completo: equivale ao ovlOff() do Go —
+	// remove ovl.flag/ovl.full e grava ovl.off p/ não voltar no boot.
+	// O poller vê a flag sumir e faz fade-out; o Go fecha o ovlWin.
+	private void overlayOff() {
+		try {
+			new File(getFilesDir(), FLAG).delete();
+			new File(getFilesDir(), FULL).delete();
+			File off = new File(getFilesDir(), "ovl.off");
+			off.delete();
+			off.createNewFile();
+			android.util.Log.i("OvlSvc", "overlayOff");
+		} catch (Throwable ignored) {}
 	}
 
 	private void toggleFull() {

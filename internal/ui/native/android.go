@@ -420,6 +420,13 @@ func (ui *uiState) layoutAndroid(gtx layout.Context, e app.FrameEvent) {
 	ui.layoutMain(mk(pw, ph))
 	poff.Pop()
 
+	// overlay desligado: a janela overlay some, então o flash vermelho
+	// do toggle é desenhado aqui, contornando o player (só ~450ms —
+	// com o overlay ligado a borda dele já aparece na janela overlay)
+	if !ui.ovlOpen.Load() {
+		ui.ovlStateBorder(gtx, image.Rect(ox, 0, ox+pw, ph))
+	}
+
 	// ---- área do painel: resto da tela abaixo do player ----
 	top := ph
 	avail := lh - top

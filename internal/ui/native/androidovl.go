@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 
 	"gioui.org/app"
 	"gioui.org/f32"
@@ -176,6 +177,7 @@ func (ui *uiState) ovlOff() {
 // (mainReady): o rendezvous Gio é FIFO — criar a janela do overlay antes
 // disso podia sobrescrever o pareamento pendente do winMain.
 func (ui *uiState) syncOverlay() {
+	was := ui.ovlOpen.Load()
 	_, err := os.Stat(ovlFlagPath())
 	want := err == nil && ui.mainReady.Load()
 	if want && ui.ovlWin == nil {
@@ -192,6 +194,10 @@ func (ui *uiState) syncOverlay() {
 		_ = os.Remove(ovlFullPath())
 	}
 	ui.ovlOpen.Store(ui.ovlWin != nil)
+	// toggle detectado (Go ou Java): marca p/ a borda vermelha de feedback
+	if ui.ovlOpen.Load() != was {
+		ui.ovlFlashAt.Store(time.Now().UnixNano())
+	}
 }
 
 // ovlFrozen indica que a janela principal deve congelar elementos
@@ -243,14 +249,19 @@ func (ui *uiState) layoutOvl(gtx layout.Context, e app.FrameEvent) {
 	// overlay. O drag fica na titlebar (o Java reserva essa faixa).
 	// modo compacto: barra 275x18 no topo + strip invisível de drag
 	// (36px físicos) reservada pelo Java na parte de baixo.
+	// borda de estado do overlay: verde fixa enquanto ligado; vermelha
+	// por ~450ms após cada toggle (feedback do toque que ligou/desligou)
+	var borderR image.Rectangle
 	if ovlFullOn() {
 		ui.ovlFullUI(gtx)
+		borderR = image.Rect(0, 0, 275, 107)
 	} else {
 		// compacto: a barra desenha no topo (alinhada com o player); os
 		// 36px físicos restantes ficam embaixo — é a área de drag/toggle
 		// reservada pelo Java. Invisível, ninguém acha: desenhamos a
 		// alça (3 tracinhos) centrada na strip, como no layout antigo.
 		ui.ovlBar(gtx, image.Rect(0, 0, 275, 18))
+		borderR = image.Rect(0, 0, 275, 18)
 		dot := color.NRGBA{R: 0xCC, G: 0xCC, B: 0xD4, A: 0xDD}
 		dy := 18 + (lh-18)/2 - 1
 		dx0 := lw/2 - 9
@@ -259,20 +270,22 @@ func (ui *uiState) layoutOvl(gtx layout.Context, e app.FrameEvent) {
 			fillRect(gtx.Ops, image.Rect(cx, dy, cx+5, dy+2), dot)
 		}
 	}
+	ui.ovlStateBorder(gtx, borderR)
+}
 
-	// app em foreground: borda verde marcando que o overlay está
-	// dockado/travado sobre o player (em outros apps, sem borda).
-	// Desenhada POR ÚLTIMO — os sprites do player são opacos e a
-	// cobremiam quando vinha antes.
-	if appFg() {
-		bc := color.NRGBA{R: 0x30, G: 0xD0, B: 0x40, A: 0xFF}
-		for _, r := range []image.Rectangle{
-			image.Rect(0, 0, 275, 1), image.Rect(0, 106, 275, 107),
-			image.Rect(0, 0, 1, 107), image.Rect(274, 0, 275, 107),
-		} {
-			paint.FillShape(gtx.Ops, bc, clip.Rect(r).Op())
-		}
+// ovlStateBorder desenha a borda de estado do overlay: verde fixa
+// enquanto ligado; vermelha por ~450ms após o último toggle (feedback).
+// Com o overlay desligado só aparece durante o flash vermelho.
+func (ui *uiState) ovlStateBorder(gtx layout.Context, r image.Rectangle) {
+	red := time.Since(time.Unix(0, ui.ovlFlashAt.Load())) < 450*time.Millisecond
+	if !ui.ovlOpen.Load() && !red {
+		return
 	}
+	c := color.NRGBA{R: 0x30, G: 0xD0, B: 0x40, A: 0xFF}
+	if red {
+		c = color.NRGBA{R: 0xE0, G: 0x30, B: 0x30, A: 0xFF}
+	}
+	rectBorder(gtx, r, c)
 }
 
 // ovlPost enfileira uma ação para executar no loop da janela principal —

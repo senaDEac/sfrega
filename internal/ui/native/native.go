@@ -195,7 +195,8 @@ type uiState struct {
 	ovlSpecPeaks    [spectrum.Bands]float32
 	ovlSpecCap      [spectrum.Bands]float32
 	ovlLupa         lupa
-	ovlTimeRemain   atomic.Bool // toque alterna decorrido ↔ restante
+	ovlTimeRemain   atomic.Bool   // toque alterna decorrido ↔ restante
+	ovlFlashAt      atomic.Int64  // unix-nanos do último toggle do overlay (borda vermelha)
 
 	// widgets EQ
 	eqSliders                       [10]fader
@@ -1020,6 +1021,8 @@ type shadeClk struct {
 	zMoved     bool          // drag >12px na zona close
 	zPrimary   bool          // press primário na zona close
 	flipFn     func()        // se setado, o long-press chama isto em vez de flip()
+	holdMs     int           // duração do long-press em ms (0 = 3000 padrão)
+	noHold     bool          // desativa o long-press (toque simples já age)
 }
 
 // flip alterna o shade (chamado no loop de eventos).
@@ -1034,11 +1037,18 @@ func (sc *shadeClk) flip() {
 // holdArm arma o timer de long-press (3s parado = alterna shade).
 func (sc *shadeClk) holdArm() {
 	sc.holdFired = false
+	if sc.noHold {
+		return
+	}
 	gen := sc.holdGen.Add(1)
 	if sc.holdTimer != nil {
 		sc.holdTimer.Stop()
 	}
-	sc.holdTimer = time.AfterFunc(3*time.Second, func() {
+	ms := sc.holdMs
+	if ms <= 0 {
+		ms = 3000
+	}
+	sc.holdTimer = time.AfterFunc(time.Duration(ms)*time.Millisecond, func() {
 		if sc.holdGen.Load() != gen {
 			return
 		}
@@ -1273,7 +1283,7 @@ func Run(p *player.Player, musicDirs []string) error {
 	ui.shadeMain.post = ui.postMain
 	ui.shadeEQ.post = ui.postMain
 	ui.shadeBtns.post = ui.postMain
-	ui.shadeBtns.flipFn = ui.toggleOverlay
+	ui.shadeBtns.noHold = true // canto superior direito: toque simples alterna
 	// Android: overlay ligado por padrão — abre junto com o app, em modo
 	// full (clone do player, mesmo tamanho). ovl.off marca desligamento
 	// manual e impede a reabertura no próximo boot.
