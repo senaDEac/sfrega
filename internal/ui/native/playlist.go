@@ -37,20 +37,21 @@ var plGenreWheelTag event.Tag
 var plFavWheelTag event.Tag
 var plGenreScrollTag event.Tag
 var plTouchTag event.Tag
-var plTouchGenreTag event.Tag
-var plTouchArtistTag event.Tag
-var plTouchFolderTag event.Tag
-var plTouchAlbumTag event.Tag
 
 // plTouchScroll registra arrasto de dedo na área r e acumula o delta
 // vertical em acc (pixels). dir ajusta o sinal p/ o consumidor: a lista
 // principal usa ScrollBy (dedo p/ cima = dy negativo = avança → dir=-1)
 // e os painéis usam "scroll -= acc" (mesmo gesto → dir=+1). Micro-
 // arrastos (<10px) são ignorados p/ não rolar num toque.
+// PassOp: registrado por ÚLTIMO na hit-tree (depois das linhas/botões)
+// p/ receber os eventos sem bloquear os widgets abaixo — sem isso as
+// linhas, desenhadas depois, sombreiam a área e o scroll não chega.
 func (pl *plw) plTouchScroll(gtx layout.Context, tag *event.Tag, r image.Rectangle, acc *float32, dir float32) {
+	pass := pointer.PassOp{}.Push(gtx.Ops)
 	cs := clip.Rect(r).Push(gtx.Ops)
 	event.Op(gtx.Ops, tag)
 	cs.Pop()
+	pass.Pop()
 	for {
 		ev, ok := gtx.Event(pointer.Filter{
 			Target: tag,
@@ -218,6 +219,29 @@ func (pl *plw) layoutPL(gtx layout.Context) {
 	}
 	pl.plTopBar(gtx, winW, R)
 	pl.plMiddle(gtx, winW, winH, botY, tracks)
+	// arrasto de dedo na área rolável: registrado DEPOIS de todo o
+	// conteúdo (linhas/botões) com PassOp — fica acima na hit-tree sem
+	// bloqueá-los. Antes era registrado embaixo e as linhas sombreavam
+	// a área: o scroll por toque só funcionava em espaço vazio.
+	var sAcc *float32
+	sDir := float32(1)
+	switch {
+	case pl.plGenreOpen:
+		sAcc = &pl.plGenreScrollAcc
+	case pl.plArtistOpen:
+		sAcc = &pl.plArtistScrollAcc
+	case pl.plFolderOpen:
+		sAcc = &pl.plFolderScrollAcc
+	case pl.plAlbumOpen:
+		sAcc = &pl.plAlbumScrollAcc
+	case pl.key == "rd" && (pl.showRadios || pl.radioSearch):
+		sAcc = &pl.radioScrollAcc
+	default:
+		sAcc = &pl.plScrollAcc
+		sDir = -1 // lista principal consome via ScrollBy (sinal oposto)
+	}
+	pl.plTouchScroll(gtx, &plTouchTag,
+		image.Rect(12, plTopH+16, winW-23, botY-3), sAcc, sDir)
 	pl.plBottom(gtx, winW, winH, botY, tracks)
 	pl.plRadioPop(gtx, winW, winH)
 }
@@ -869,7 +893,6 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 		ry := areaTop - int(pl.plGenreScroll)
 		// roda primeiro (embaixo): se fosse por cima, engoliria os Press dos botões
 		pl.plGenreWheel(gtx, panel)
-		pl.plTouchScroll(gtx, &plTouchGenreTag, panel, &pl.plGenreScrollAcc, 1)
 		pl.plScrollSink = &pl.plGenreScrollAcc
 		// só renderiza linhas visíveis (evita decode de capa / ops de 300+ linhas)
 		visMin := areaTop - plRowH
@@ -1034,7 +1057,6 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 		ry := areaTop - int(pl.plArtistScroll)
 		// roda primeiro (embaixo): se fosse por cima, engoliria os Press dos botões
 		pl.plArtistWheel(gtx, panel)
-		pl.plTouchScroll(gtx, &plTouchArtistTag, panel, &pl.plArtistScrollAcc, 1)
 		pl.plScrollSink = &pl.plArtistScrollAcc
 		// só renderiza linhas visíveis (evita decode de capa / ops de 300+ linhas)
 		visMin := areaTop - plRowH
@@ -1195,7 +1217,6 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 		ry := areaTop - int(pl.plFolderScroll)
 		// roda primeiro (embaixo): se fosse por cima, engoliria os Press dos botões
 		pl.plFolderWheel(gtx, panel)
-		pl.plTouchScroll(gtx, &plTouchFolderTag, panel, &pl.plFolderScrollAcc, 1)
 		pl.plScrollSink = &pl.plFolderScrollAcc
 		visMin := areaTop - plRowH
 		visMax := areaTop + folderH
@@ -1352,7 +1373,6 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 		ry := areaTop - int(pl.plAlbumScroll)
 		// roda primeiro (embaixo): se fosse por cima, engoliria os Press dos botões
 		pl.plAlbumWheel(gtx, panel)
-		pl.plTouchScroll(gtx, &plTouchAlbumTag, panel, &pl.plAlbumScrollAcc, 1)
 		pl.plScrollSink = &pl.plAlbumScrollAcc
 		visMin := areaTop - plRowH
 		visMax := areaTop + albumH
@@ -1466,12 +1486,6 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 	fillRect(gtx.Ops, listR, plBg)
 
 	pl.plWheel(gtx, listR)
-	// arrasto de dedo: janela Radio rola a grade/busca, demais a lista
-	if pl.key == "rd" && (pl.showRadios || pl.radioSearch) {
-		pl.plTouchScroll(gtx, &plTouchTag, listR, &pl.radioScrollAcc, 1)
-	} else {
-		pl.plTouchScroll(gtx, &plTouchTag, listR, &pl.plScrollAcc, -1)
-	}
 
 	// janela Radio com RADIOS ativo: grade de estações no lugar das faixas
 	if pl.key == "rd" && pl.showRadios {
