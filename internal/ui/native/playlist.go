@@ -177,7 +177,6 @@ var (
 	colPLSelText = color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
 	colPLFile    = color.NRGBA{R: 0x40, G: 0xD0, B: 0x40, A: 0xFF} // fallback sem metadados
 	colPLCurBg   = color.NRGBA{R: 0x00, G: 0x00, B: 0x8C, A: 0xFF} // fundo azul da faixa tocando
-	colPLExpBg   = color.NRGBA{R: 0x28, G: 0x28, B: 0x28, A: 0xFF} // fundo cinza das faixas expandidas
 )
 
 // Layout da janela playlist conforme WebAmp/PLEDIT:
@@ -697,6 +696,19 @@ func (pl *plw) plBgColor() color.NRGBA {
 	return colPLBg
 }
 
+// plListBgColor retorna a cor de fundo real da área das músicas: o pixel
+// (185,85) do bitmap PLEDIT da skin; fallback para plBgColor.
+func (pl *plw) plListBgColor() color.NRGBA {
+	if img := pl.ui.skin.Load().Get("PLEDIT"); img != nil {
+		b := img.Bounds()
+		if b.Dx() > 185 && b.Dy() > 85 {
+			p := img.RGBAAt(b.Min.X+185, b.Min.Y+85)
+			return color.NRGBA{R: p.R, G: p.G, B: p.B, A: 0xFF}
+		}
+	}
+	return pl.plBgColor()
+}
+
 // plMiddle desenha a área da lista com tiles laterais.
 func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []string) {
 	R := func(x, y, w, h int) image.Rectangle { return image.Rect(x, y, x+w, y+h) }
@@ -887,7 +899,7 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 			pl.plGenreScroll = 0
 		}
 		panel := image.Rect(12, areaTop, winW-23, areaTop+gH)
-		fillRect(gtx.Ops, panel, plBg)
+		fillRect(gtx.Ops, panel, pl.plListBgColor())
 		cs := clip.Rect(panel).Push(gtx.Ops)
 		// scroll via deslocamento de ry (sem op.Offset: quebrava a área de eventos)
 		ry := areaTop - int(pl.plGenreScroll)
@@ -959,7 +971,6 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 				for _, ti := range pl.plGenreExpandIdx {
 					if ry > visMin && ry < visMax {
 						ro := op.Offset(image.Pt(54, ry)).Push(gtx.Ops)
-						fillRect(gtx.Ops, image.Rect(0, 0, winW-81, plRowH), colPLExpBg)
 						pl.plRow(gtx, ti, tracks, winW-81, pl.plGenreExpandIdx)
 						ro.Pop()
 					}
@@ -1051,7 +1062,7 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 			pl.plArtistScroll = 0
 		}
 		panel := image.Rect(12, areaTop, winW-23, areaTop+artistH)
-		fillRect(gtx.Ops, panel, plBg)
+		fillRect(gtx.Ops, panel, pl.plListBgColor())
 		cs := clip.Rect(panel).Push(gtx.Ops)
 		// scroll via deslocamento de ry (sem op.Offset: quebrava a área de eventos)
 		ry := areaTop - int(pl.plArtistScroll)
@@ -1123,7 +1134,6 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 				for _, ti := range pl.plArtistExpandIdx {
 					if ry > visMin && ry < visMax {
 						ro := op.Offset(image.Pt(54, ry)).Push(gtx.Ops)
-						fillRect(gtx.Ops, image.Rect(0, 0, winW-81, plRowH), colPLExpBg)
 						pl.plRow(gtx, ti, tracks, winW-81, pl.plArtistExpandIdx)
 						ro.Pop()
 					}
@@ -1211,7 +1221,7 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 			pl.plFolderScroll = 0
 		}
 		panel := image.Rect(12, areaTop, winW-23, areaTop+folderH)
-		fillRect(gtx.Ops, panel, plBg)
+		fillRect(gtx.Ops, panel, pl.plListBgColor())
 		cs := clip.Rect(panel).Push(gtx.Ops)
 		// scroll via deslocamento de ry (sem op.Offset: quebrava a área de eventos)
 		ry := areaTop - int(pl.plFolderScroll)
@@ -1282,7 +1292,6 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 				for _, ti := range pl.plFolderExpandIdx {
 					if ry > visMin && ry < visMax {
 						ro := op.Offset(image.Pt(54, ry)).Push(gtx.Ops)
-						fillRect(gtx.Ops, image.Rect(0, 0, winW-81, plRowH), colPLExpBg)
 						pl.plRow(gtx, ti, tracks, winW-81, pl.plFolderExpandIdx)
 						ro.Pop()
 					}
@@ -1368,7 +1377,7 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 			pl.plAlbumScroll = 0
 		}
 		panel := image.Rect(12, areaTop, winW-23, areaTop+albumH)
-		fillRect(gtx.Ops, panel, plBg)
+		fillRect(gtx.Ops, panel, pl.plListBgColor())
 		cs := clip.Rect(panel).Push(gtx.Ops)
 		ry := areaTop - int(pl.plAlbumScroll)
 		// roda primeiro (embaixo): se fosse por cima, engoliria os Press dos botões
@@ -1436,7 +1445,6 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 				for _, ti := range pl.plAlbumExpandIdx {
 					if ry > visMin && ry < visMax {
 						ro := op.Offset(image.Pt(54, ry)).Push(gtx.Ops)
-						fillRect(gtx.Ops, image.Rect(0, 0, winW-81, plRowH), colPLExpBg)
 						pl.plRow(gtx, ti, tracks, winW-81, pl.plAlbumExpandIdx)
 						ro.Pop()
 					}
@@ -1483,7 +1491,7 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 
 	// fundo da lista
 	listR := image.Rect(12, plTopH+16+genreH+artistH, winW-23, botY-3)
-	fillRect(gtx.Ops, listR, plBg)
+	fillRect(gtx.Ops, listR, pl.plListBgColor())
 
 	pl.plWheel(gtx, listR)
 
@@ -2181,9 +2189,6 @@ func (pl *plw) plBottom(gtx layout.Context, winW, winH, botY int, tracks []strin
 
 
 
-
-	// borda verde na caixa preta (campo de dígitos)
-	rectBorder(gtx, image.Rect(131, botY+3, 220, botY+31), colPLText)
 
 	// sprite PLEDIT (139,79-224,91) 10px à direita dos 4 botões
 	pl.ui.sprFit(gtx, "PLEDIT", image.Rect(139, 79, 224, 91),
