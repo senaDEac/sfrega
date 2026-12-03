@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"sfrega/internal/player"
+	"sfrega/internal/ui/native"
 )
 
 var audioExts = map[string]bool{
@@ -69,6 +70,9 @@ func Prepare(args []string) (*player.Player, []string, error) {
 		return nil, nil, err
 	}
 	p.SetPlaylistFile(player.PlaylistFilePath())
+	// EQ/preamp salvos antes da retomada: sem isso o áudio sai no nível
+	// cru por alguns segundos até a UI aplicar o estado
+	native.ApplySavedEQ(p)
 	streamResumed := false
 	if b, err := os.ReadFile(filepath.Join(filepath.Dir(player.PlaylistFilePath()), "stream.txt")); err == nil {
 		if parts := strings.SplitN(strings.TrimSpace(string(b)), "\t", 2); len(parts) == 2 && parts[1] != "" {

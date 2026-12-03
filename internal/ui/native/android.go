@@ -445,20 +445,29 @@ func (ui *uiState) layoutAndroid(gtx layout.Context, e app.FrameEvent) {
 	// clip impede o painel de invadir a área do player
 	cc := clip.Rect(image.Rect(0, top, lw, lh)).Push(gtx.Ops)
 	poff2 := op.Offset(image.Pt(0, top)).Push(gtx.Ops)
-	pc := mk(lw, avail)
 
-	switch {
-	case ui.panelPL != nil:
-		ui.panelPL.layoutPL(pc)
-	case ui.panelKind == panelMenu:
-		// menu ocupa todo o espaço livre abaixo do player
-		ui.layoutMenu(pc)
-	case ui.panelKind == panelEQ:
-		// EQ mantém tamanho fixo 275x116, centralizada na área livre
-		eoff := op.Offset(image.Pt((lw-275)/2, (avail-116)/2)).Push(gtx.Ops)
+	// EQ (quando ligado) fica colado no player; Playlist/Menu ocupam
+	// o restante abaixo dele
+	eqH := 0
+	if ui.panelKind == panelEQ {
+		eqH = 116
+		eoff := op.Offset(image.Pt((lw-275)/2, 0)).Push(gtx.Ops)
 		ui.layoutEQ(mk(275, 116))
 		eoff.Pop()
 	}
+	rest := avail - eqH
+	if rest <= 0 {
+		return
+	}
+	poff3 := op.Offset(image.Pt(0, eqH)).Push(gtx.Ops)
+	switch {
+	case ui.panelPL != nil:
+		ui.panelPL.layoutPL(mk(lw, rest))
+	case ui.panelKind == panelMenu:
+		// menu ocupa todo o espaço livre abaixo do player
+		ui.layoutMenu(mk(lw, rest))
+	}
+	poff3.Pop()
 
 	// confirmação: overlay centralizado sobre o painel
 	if ui.confirmOpen {

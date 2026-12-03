@@ -1405,6 +1405,15 @@ func Run(p *player.Player, musicDirs []string) error {
 	// reabre as janelas secundárias que estavam abertas na sessão anterior
 	go func() {
 		time.Sleep(700 * time.Millisecond)
+		// primeira instalação no Android: abre EQ e Playlist empilhados
+		// logo abaixo do player; o windows.txt só existe depois disso
+		if androidUI() {
+			if _, err := os.Stat(configPath("windows.txt")); os.IsNotExist(err) {
+				ui.toggleEQ()
+				ui.plMain.toggle()
+				return
+			}
+		}
 		eq, pl, menu, rd, vd := loadOpenWindows()
 		if eq {
 			ui.toggleEQ()

@@ -259,7 +259,12 @@ func (pl *plw) toggle() {
 			pl.plOpen = false
 			ui.panelPL = nil
 		} else {
+			eqOn := ui.panelKind == panelEQ && ui.eqOpen
 			ui.closeAllPanels()
+			if eqOn {
+				ui.panelKind = panelEQ
+				ui.eqOpen = true
+			}
 			pl.plOpen = true
 			ui.panelPL = pl
 		}

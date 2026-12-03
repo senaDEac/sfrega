@@ -22,6 +22,7 @@ import (
 	"gioui.org/widget"
 
 	"sfrega/internal/language"
+	"sfrega/internal/player"
 )
 
 // Coordenadas canônicas da skin base-2.91 (EQMAIN.png, 275x315 = folha de sprites;
@@ -76,7 +77,7 @@ func (ui *uiState) toggleEQ() {
 			ui.panelKind = panelNone
 			ui.eqOpen = false
 		} else {
-			ui.closeAllPanels()
+			// mantém panelPL: EQ e Playlist podem coexistir empilhados
 			ui.panelKind = panelEQ
 			ui.eqOpen = true
 		}
@@ -190,6 +191,33 @@ func (ui *uiState) loadEQState() {
 			ui.eqSliders[i].val = clamp01(v)
 		}
 	}
+}
+
+// ApplySavedEQ aplica ao player o EQ/preamp persistidos em eqstate.txt,
+// sem depender da UI. Usado pelo launch antes da retomada automática,
+// para a primeira reprodução já sair com o nível correto.
+func ApplySavedEQ(p *player.Player) {
+	b, err := os.ReadFile(eqStatePath())
+	if err != nil {
+		return
+	}
+	f := strings.Fields(string(b))
+	if len(f) < 14 {
+		return
+	}
+	if f[0] != "1" {
+		p.SetEQ([10]float64{}, 0)
+		p.SetPreamp(0)
+		return
+	}
+	var gains [10]float64
+	for i := 0; i < 10; i++ {
+		v, _ := strconv.ParseFloat(f[4+i], 32)
+		gains[i] = (v - 0.5) * 24
+	}
+	pre, _ := strconv.ParseFloat(f[3], 32)
+	p.SetEQ(gains, 0)
+	p.SetPreamp((pre - 0.5) * 24)
 }
 
 // applyEQ envia ganhos (dB) ao player; OFF zera tudo.
