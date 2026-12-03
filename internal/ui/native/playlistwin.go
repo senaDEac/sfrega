@@ -856,15 +856,6 @@ func (pl *plw) addPicked(dir bool) {
 					// picker não abriu (picked.txt nunca gravado):
 					// segue p/ os fallbacks de varredura abaixo
 				}
-				// 2) com "acesso a todos os arquivos" (MANAGE_EXTERNAL_STORAGE)
-				// a varredura direta funciona e não depende do picker SAF,
-				// que em vários aparelhos (MIUI) abre a árvore vazia
-				if storagePermOK() {
-					if files = androidScanCard(); len(files) > 0 {
-						pl.addTracks(files)
-						return
-					}
-				}
 				// MediaStore: usa READ_MEDIA_AUDIO (já concedido) — funciona
 				// mesmo sem MANAGE_EXTERNAL_STORAGE e sem o picker SAF,
 				// que abre vazio no MIUI
@@ -874,18 +865,12 @@ func (pl *plw) addPicked(dir bool) {
 						return
 					}
 				}
-				// fallback sem SAF: varre o /sdcard (pede permissão na 1ª vez)
-				if files = androidScanCard(); len(files) > 0 {
-					pl.addTracks(files)
-					return
-				}
 			} else if safPick(false) {
 				if files = pickedFiles(); len(files) > 0 {
 					pl.addTracks(files)
 					return
 				}
 			}
-			androidImportMedia(pl)
 			return
 		}
 		if dir {

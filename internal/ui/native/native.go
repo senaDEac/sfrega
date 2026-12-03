@@ -1332,9 +1332,6 @@ func Run(p *player.Player, musicDirs []string) error {
 	for _, d := range musicDirs {
 		ui.plMain.addDir(d)
 	}
-	// Update lists automático na abertura: busca músicas novas nos dirs
-	// já importados (dedup por caminho — só entra o inédito).
-	go ui.updateAllLists()
 	ui.balDrag.val = 0.5
 	ui.balDrag.commit = func(v float32) { p.SetBalance(v*2 - 1) }
 	ui.posDrag.commit = func(v float32) { p.SeekFraction(float64(v)) }
@@ -2417,7 +2414,6 @@ func (ui *uiState) eject() {
 				ui.waitPicked()
 				return
 			}
-			androidImportMedia(ui.plMain)
 			ui.mu.Lock()
 			open := ui.plMain.plOpen
 			ui.mu.Unlock()
