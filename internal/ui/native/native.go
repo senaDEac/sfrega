@@ -774,9 +774,9 @@ func (ui *uiState) specSensVal() float32 {
 }
 
 // specSensGain devolve o multiplicador de ganho do espectro:
-// 0.5 -> 1.2 (padrão +20%), 0 -> 0.3, 1 -> 4.8 (escala exponencial).
+// 0.5 -> 2.35 (padrão), 0 -> 0.59, 1 -> 9.4 (escala exponencial).
 func (ui *uiState) specSensGain() float64 {
-	return 1.2 * math.Pow(2, 4*(float64(ui.specSensVal())-0.5))
+	return 2.35 * math.Pow(2, 4*(float64(ui.specSensVal())-0.5))
 }
 
 // specSensSet grava o ajuste do contexto atual; voltar ao centro
@@ -1673,6 +1673,12 @@ func rectBorder(gtx layout.Context, r image.Rectangle, c color.NRGBA) {
 	} {
 		fillRect(gtx.Ops, b, c)
 	}
+}
+
+// rrectBorder desenha uma borda arredondada de espessura w ao redor de r.
+func rrectBorder(gtx layout.Context, r image.Rectangle, rad, w int, c color.NRGBA) {
+	spec := clip.UniformRRect(r, rad).Path(gtx.Ops)
+	paint.FillShape(gtx.Ops, c, clip.Stroke{Path: spec, Width: float32(w)}.Op())
 }
 
 // vgradient preenche um retângulo com gradiente vertical.

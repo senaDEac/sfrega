@@ -784,13 +784,8 @@ func saveFavBoxCfg() {
 func (pl *plw) plRadioGroupPanel(gtx layout.Context, winW, botY int) int {
 	ui := pl.ui
 
-	// clique simples pendente num ícone de Favoritos: virou balão
-	if pl.favPendOk && time.Since(pl.favPendT) > 350*time.Millisecond {
-		pl.favPendOk = false
-		p := pl.favPendP
-		x, y := pl.favPendX, pl.favPendY
-		pl.openRadioPop(x, y, p)
-	}
+	// clique simples pendente não abre mais o balão de categorias
+	pl.favPendOk = false
 
 	groups := radioPlGroups()
 	pls := loadRadioPls()
@@ -1089,6 +1084,9 @@ func (pl *plw) plRadioGroupPanel(gtx layout.Context, winW, botY int) int {
 						image.Pt(ir.Min.X+13, ir.Min.Y+13))
 				}
 			}
+			if ui.p.StreamTitle() != "" && ui.p.StreamTitle() == e.Name {
+				rrectBorder(gtx, ir, 6, 2, color.NRGBA{R: 0x30, G: 0xD0, B: 0x40, A: 0xFF})
+			}
 			cellR := image.Rect(ir.Min.X-4, ir.Min.Y-4, ir.Max.X+4, ir.Max.Y+4)
 			b.dragFn = func(dx, dy float32) {
 				if pl.win != nil {
@@ -1313,6 +1311,9 @@ func (pl *plw) plRadioGroupPanel(gtx layout.Context, winW, botY int) int {
 					blit(gtx, img, ir)
 				} else {
 					fillRect(gtx.Ops, ir, colRadioPh)
+				}
+				if ui.p.StreamTitle() != "" && ui.p.StreamTitle() == rw.e.Name {
+					rrectBorder(gtx, ir, 6, 2, color.NRGBA{R: 0x30, G: 0xD0, B: 0x40, A: 0xFF})
 				}
 				ui.plTextAt(gtx, rw.e.Name, colRadioTxt,
 					image.Pt(rowR.Min.X+62, ry+16))

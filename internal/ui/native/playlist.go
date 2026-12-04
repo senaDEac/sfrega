@@ -364,9 +364,9 @@ func (pl *plw) plShadeBar(gtx layout.Context, winW int, R func(int, int, int, in
 				}
 			})
 			if clk {
-				pl.favMiniScroll += cell
-				if pl.favMiniScroll > maxOff {
-					pl.favMiniScroll = maxOff
+				pl.favMiniScroll -= cell
+				if pl.favMiniScroll < 0 {
+					pl.favMiniScroll = 0
 				}
 			}
 			// duas cópias do triângulo do lado de fora, à direita da
@@ -420,9 +420,9 @@ func (pl *plw) plShadeBar(gtx layout.Context, winW int, R func(int, int, int, in
 					pl.favR2Arm = true
 				}
 				if clk2 {
-					pl.favMiniScroll -= cell
-					if pl.favMiniScroll < 0 {
-						pl.favMiniScroll = 0
+					pl.favMiniScroll += cell
+					if pl.favMiniScroll > maxOff {
+						pl.favMiniScroll = maxOff
 					}
 				}
 			}

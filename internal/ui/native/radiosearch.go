@@ -380,6 +380,9 @@ func (pl *plw) plRadioSearch(gtx layout.Context, listR image.Rectangle) {
 		} else {
 			fillRect(gtx.Ops, ir, colRadioPh)
 		}
+		if ui.p.StreamTitle() != "" && ui.p.StreamTitle() == r.Title {
+			rrectBorder(gtx, ir, 6, 2, color.NRGBA{R: 0x30, G: 0xD0, B: 0x40, A: 0xFF})
+		}
 
 		// nome + info clipados à direita do ícone
 		nc := clip.Rect(image.Rect(line.Min.X+42, ry+2, line.Max.X-10, ry+radioSrchRowH-2)).Push(gtx.Ops)

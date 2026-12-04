@@ -276,8 +276,7 @@ func (pl *plw) plRadioGrid(gtx layout.Context, listR image.Rectangle) {
 
 		fillRect(gtx.Ops, line, colRadioBg)
 		if playing {
-			fillRect(gtx.Ops, image.Rect(line.Min.X, line.Min.Y, line.Max.X, line.Min.Y+1), colRadioLine)
-			fillRect(gtx.Ops, image.Rect(line.Min.X, line.Max.Y-1, line.Max.X, line.Max.Y), colRadioLine)
+			rrectBorder(gtx, line, 4, 2, color.NRGBA{R: 0x30, G: 0xD0, B: 0x40, A: 0xFF})
 		}
 
 		// ícone 40x40 à esquerda
@@ -290,6 +289,9 @@ func (pl *plw) plRadioGrid(gtx layout.Context, listR image.Rectangle) {
 				pl.ui.textAt(gtx, pl.ui.fontBold, unit.Sp(16), strings.ToUpper(st.Name[:1]),
 					colRadioTxt, image.Pt(ir.Min.X+15, ir.Min.Y+12))
 			}
+		}
+		if playing {
+			rrectBorder(gtx, ir, 6, 2, color.NRGBA{R: 0x30, G: 0xD0, B: 0x40, A: 0xFF})
 		}
 
 		// nome na 1ª linha, infos na 2ª — clipados à direita do ícone

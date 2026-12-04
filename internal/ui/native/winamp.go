@@ -340,7 +340,9 @@ func (ui *uiState) shadeLupa(gtx layout.Context) {
 			fn()
 			ui.shadeLupaOn = false // fecha ao clicar — reabre só c/ novo foco
 		}
-		ui.genText(gtx, letter, cell, dark)
+		if letter != "" {
+			ui.plTextMini(gtx, letter, dark, image.Pt(cell.Min.X+14, cell.Min.Y+6))
+		}
 	}
 	genex(0, "RD", func() { ui.plRadio.toggle() })
 	genex(1, "VD", func() { ui.plVideo.toggle() })
@@ -629,6 +631,10 @@ func (ui *uiState) eqplBtns(gtx layout.Context, R func(int, int, int, int) image
 	// botões GENEX (solto/pressionado) acima do EQ e do PL, sem função;
 	// letras da skin GEN: "RD" sobre o EQ, "VD" sobre o PL
 	// GENEX: abre/fecha as janelas Radio (RD) e Video (VD).
+	// fundo branco por baixo do sprite: fallback se o GENEX falhar.
+	white := color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
+	fillRect(gtx.Ops, R(219, 38, 23, 11), white)
+	fillRect(gtx.Ops, R(242, 38, 23, 11), white)
 	if ui.spriteBtn(gtx, &ui.btnGenex, "GENEX", R(219, 38, 23, 11),
 		R(0, 0, 48, 16), R(0, 16, 48, 15)) {
 		ui.plRadio.toggle()
@@ -637,14 +643,23 @@ func (ui *uiState) eqplBtns(gtx layout.Context, R func(int, int, int, int) image
 		R(0, 0, 48, 16), R(0, 16, 48, 15)) {
 		ui.plVideo.toggle()
 	}
-	ltrR := image.Rect(125, 89, 130, 95)
-	ltrD := image.Rect(25, 89, 29, 95)
-	ltrV := image.Rect(153, 89, 158, 95)
 	dark := color.NRGBA{R: 0x10, G: 0x10, B: 0x18, A: 0xFF}
-	ui.sprGlyph(gtx, "GEN", ltrR, R(225, 40, 5, 6), dark)
-	ui.sprGlyph(gtx, "GEN", ltrD, R(231, 40, 4, 6), dark)
-	ui.sprGlyph(gtx, "GEN", ltrV, R(248, 40, 5, 6), dark)
-	ui.sprGlyph(gtx, "GEN", ltrD, R(254, 40, 4, 6), dark)
+	ui.plTextMini(gtx, "RD", dark, image.Pt(230, 41))
+	ui.plTextMini(gtx, "VD", dark, image.Pt(252, 41))
+}
+
+// plTextMini desenha s com glifos TEXT.png a ~75% do tamanho (4x5),
+// pos = canto superior esquerdo do primeiro glifo.
+func (ui *uiState) plTextMini(gtx layout.Context, s string, c color.NRGBA, pos image.Point) {
+	x := pos.X
+	for _, r := range textSanitize(s) {
+		if g := ui.textGlyphTint(r, c); g != nil {
+			blit(gtx, g, image.Rect(x, pos.Y, x+4, pos.Y+5))
+			x += 4
+			continue
+		}
+		x += ui.plFallbackChar(gtx, r, c, image.Pt(x, pos.Y))
+	}
 }
 
 // eqplBtn desenha botão de 4 estados: normal/pressed/selected/sel+pressed.
