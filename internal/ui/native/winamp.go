@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"math"
+	"time"
 
 	"gioui.org/io/event"
 	"gioui.org/io/pointer"
@@ -536,8 +538,37 @@ func (ui *uiState) infoRight(gtx layout.Context) {
 // volBal desenha sliders de volume e balance com thumbs da skin.
 func (ui *uiState) volBal(gtx layout.Context, R func(int, int, int, int) image.Rectangle) {
 	ui.spr(gtx, "VOLUME", R(0, 0, 68, 13), R(107, 52, 68, 13))
+	if !ui.volDrag.active {
+		ui.volDrag.val = ui.specSensVal()
+	}
 	ui.spr(gtx, "VOLUME", R(15, 422, 14, 11), R(107+int(ui.volDrag.val*54), 53, 14, 11))
 	ui.scrub(gtx, &ui.volDrag, R(107, 52, 68, 13))
+
+	// número flutuante grande da sensibilidade (-5..+5) sobre o slider,
+	// com contorno branco (texto vetorial ~5x o glifo 5x6); visível durante
+	// o drag e faz fade out ~600ms após o release
+	alpha := float32(0)
+	if ui.volDrag.active {
+		alpha = 1
+	} else if d := time.Since(ui.sensFadeT); d < 600*time.Millisecond {
+		alpha = 1 - float32(d)/float32(600*time.Millisecond)
+	}
+	if alpha > 0 {
+		n := int(math.Round(float64(ui.volDrag.val-0.5) * 10))
+		lbl := fmt.Sprintf("%d", n)
+		bob := int(math.Sin(float64(time.Now().UnixMilli())/400.0) * 1.5)
+		const sensSp = unit.Sp(40)
+		dim := ui.textDim(gtx, ui.fontBold, sensSp, lbl)
+		base := image.Pt(141-dim.X/2, 6+bob)
+		white := color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
+		op := paint.PushOpacity(gtx.Ops, alpha)
+		for _, o := range [8]image.Point{{-2, 0}, {2, 0}, {0, -2}, {0, 2},
+			{-2, -2}, {2, -2}, {-2, 2}, {2, 2}} {
+			ui.textAt(gtx, ui.fontBold, sensSp, lbl, white, base.Add(o))
+		}
+		ui.textAt(gtx, ui.fontBold, sensSp, lbl, ui.skinTextColor(), base)
+		op.Pop()
+	}
 
 	ui.spr(gtx, "BALANCE", R(9, 0, 38, 13), R(177, 52, 38, 13))
 	ui.spr(gtx, "BALANCE", R(15, 422, 14, 11), R(177+int(ui.balDrag.val*24), 53, 14, 11))

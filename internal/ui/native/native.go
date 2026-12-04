@@ -272,6 +272,8 @@ type uiState struct {
 	// variante do analisador de espectro (~/.local/share/sfrega/spectrum)
 	spec      *spectrum.Spec
 	specName  string
+	specSens  sync.Map // chave "spec|path" -> float32 (0..1; 0.5 = padrão)
+	sensFadeT time.Time // fim do último drag do slider de sensibilidade
 	specPeaks [spectrum.Bands]float32
 	specCap   [spectrum.Bands]float32 // capa branca: persegue o pico com atraso
 }
@@ -720,6 +722,87 @@ func (ui *uiState) applySpec(code string) {
 		ui.winMain.Invalidate()
 	}
 	ui.mu.Unlock()
+}
+
+// specSensKey monta a chave "spec|path" do ajuste de sensibilidade:
+// por tipo de espectro e por faixa (path vazio = ajuste do tipo).
+func (ui *uiState) specSensKey() string {
+	spec := ui.specName
+	if spec == "" {
+		spec = "padrao"
+	}
+	path := ""
+	if ui.p != nil {
+		path = ui.p.TrackAt(ui.p.Index())
+	}
+	return spec + "|" + path
+}
+
+// specSensVal devolve o valor do slider para o contexto atual
+// (0.5 = padrão quando não há ajuste salvo).
+func (ui *uiState) specSensVal() float32 {
+	if v, ok := ui.specSens.Load(ui.specSensKey()); ok {
+		return v.(float32)
+	}
+	return 0.5
+}
+
+// specSensGain devolve o multiplicador de ganho do espectro:
+// 0.5 -> 1.0 (padrão), 0 -> 0.25, 1 -> 4.0 (escala exponencial).
+func (ui *uiState) specSensGain() float64 {
+	return math.Pow(2, 4*(float64(ui.specSensVal())-0.5))
+}
+
+// specSensSet grava o ajuste do contexto atual; voltar ao centro
+// (0.5) remove a entrada, voltando ao padrão.
+func (ui *uiState) specSensSet(v float32) {
+	k := ui.specSensKey()
+	if v > 0.49 && v < 0.51 {
+		ui.specSens.Delete(k)
+		return
+	}
+	ui.specSens.Store(k, v)
+}
+
+// loadSpecSens lê configs/specsens.txt (linhas "spec\tpath\tval").
+func (ui *uiState) loadSpecSens() {
+	b, err := os.ReadFile(configPath("specsens.txt"))
+	if err != nil {
+		return
+	}
+	for _, ln := range strings.Split(string(b), "\n") {
+		f := strings.Split(ln, "\t")
+		if len(f) != 3 {
+			continue
+		}
+		v, err := strconv.ParseFloat(strings.TrimSpace(f[2]), 32)
+		if err != nil || v <= 0 || v >= 1 {
+			continue
+		}
+		ui.specSens.Store(f[0]+"|"+f[1], float32(v))
+	}
+}
+
+// saveSpecSens grava todos os ajustes de sensibilidade.
+func (ui *uiState) saveSpecSens() {
+	var sb strings.Builder
+	ui.specSens.Range(func(k, v any) bool {
+		key := k.(string)
+		i := strings.IndexByte(key, '|')
+		if i < 0 {
+			return true
+		}
+		sb.WriteString(key[:i])
+		sb.WriteByte('\t')
+		sb.WriteString(key[i+1:])
+		sb.WriteByte('\t')
+		sb.WriteString(strconv.FormatFloat(float64(v.(float32)), 'g', -1, 32))
+		sb.WriteByte('\n')
+		return true
+	})
+	p := configPath("specsens.txt")
+	_ = os.MkdirAll(filepath.Dir(p), 0o755)
+	_ = os.WriteFile(p, []byte(sb.String()), 0o644)
 }
 
 // loadSkinSel lê a skin escolhida ("" = nenhuma/padrão automático).
@@ -1181,6 +1264,8 @@ type fader struct {
 	active        bool
 	releaseCommit bool // commita só no release (ex.: seek)
 	commit        func(float32)
+	releaseFn     func(float32) // chamado só no pointer.Release
+	magnet        float32       // meia-largura da zona de atração ao centro 0.5
 }
 
 func loadFonts() ([]text.FontFace, error) {
@@ -1242,7 +1327,9 @@ func Run(p *player.Player, musicDirs []string) error {
 	}
 	p.SetShuffle(ui.shuffle)
 	p.SetRepeat(ui.repeat)
-	ui.volDrag.val = 1.0
+	ui.volDrag.val = 0.5
+	ui.volDrag.magnet = 0.05
+	ui.loadSpecSens()
 	ui.skin.Store(skin)
 	if sel := loadSkinSel(); sel != "" {
 		ui.applySkin(sel)
@@ -1250,7 +1337,11 @@ func Run(p *player.Player, musicDirs []string) error {
 	ui.applySpec(loadSpecSel())
 	ui.menuScale = 1
 	ui.ontopDone = map[string]bool{}
-	ui.volDrag.commit = func(v float32) { p.SetVolume(v) }
+	ui.volDrag.commit = func(v float32) { ui.specSensSet(v) }
+	ui.volDrag.releaseFn = func(float32) {
+		ui.saveSpecSens()
+		ui.sensFadeT = time.Now()
+	}
 	ui.ovlCmd = make(chan func(), 32)
 	ui.ovlPCmd = make(chan func(), 32)
 	ui.mainCmd = make(chan func(), 32)
@@ -1577,6 +1668,20 @@ func (ui *uiState) lbl(gtx layout.Context, fnt font.Font, size unit.Sp, txt stri
 	paint.ColorOp{Color: c}.Add(gtx.Ops)
 	mat := m.Stop()
 	return widget.Label{Alignment: text.Start}.Layout(gtx, ui.shaper, fnt, size, txt, mat)
+}
+
+// textDim mede as dimensões de txt na fonte/tamanho dados, sem desenhar
+// nada (ops gravados num macro descartado).
+func (ui *uiState) textDim(gtx layout.Context, fnt font.Font, size unit.Sp, txt string) image.Point {
+	m := op.Record(gtx.Ops)
+	paint.ColorOp{Color: color.NRGBA{A: 0xFF}}.Add(gtx.Ops)
+	mat := m.Stop()
+	rec := op.Record(gtx.Ops)
+	ui.shapeMu.Lock()
+	d := widget.Label{MaxLines: 1}.Layout(gtx, ui.shaper, fnt, size, txt, mat)
+	ui.shapeMu.Unlock()
+	_ = rec.Stop()
+	return d.Size
 }
 
 // textAt desenha uma linha de texto em pos (thread-safe).
@@ -1978,6 +2083,11 @@ func (ui *uiState) scrub(gtx layout.Context, f *fader, r image.Rectangle) {
 			if t > 1 {
 				t = 1
 			}
+			if f.magnet > 0 {
+				if d := t - 0.5; d > -f.magnet && d < f.magnet {
+					t = 0.5
+				}
+			}
 			f.val = t
 			if f.commit != nil && !f.releaseCommit {
 				f.commit(t)
@@ -1986,6 +2096,9 @@ func (ui *uiState) scrub(gtx layout.Context, f *fader, r image.Rectangle) {
 			f.active = false
 			if f.releaseCommit && f.commit != nil {
 				f.commit(f.val)
+			}
+			if f.releaseFn != nil {
+				f.releaseFn(f.val)
 			}
 		}
 	}
@@ -2051,6 +2164,7 @@ func (ui *uiState) spectrumDrawP(gtx layout.Context, r image.Rectangle, peaks, c
 		fall = float32(spec.Fall)
 		dir, style = spec.Direction, spec.Style
 	}
+	gain *= ui.specSensGain()
 
 	h := float32(r.Dy())
 	mid := float32(r.Min.Y) + h/2
@@ -2173,7 +2287,7 @@ func (ui *uiState) scopeDraw(gtx layout.Context, r image.Rectangle, spec *spectr
 		return
 	}
 	mid := float32(r.Min.Y) + float32(r.Dy())/2
-	amp := float32(r.Dy()) * 0.45
+	amp := float32(r.Dy()) * 0.45 * float32(ui.specSensGain())
 	lc := color.NRGBA{R: 0x30, G: 0xFF, B: 0x50, A: 0xFF}
 	if spec.HasFG {
 		lc = spec.FG
@@ -2205,8 +2319,18 @@ func (ui *uiState) scopeDraw(gtx layout.Context, r image.Rectangle, spec *spectr
 		}
 		y0 := int(mid - mx*amp)
 		y1 := int(mid - mn*amp)
+		if y0 < r.Min.Y {
+			y0 = r.Min.Y
+		}
+		if y1 > r.Max.Y {
+			y1 = r.Max.Y
+		}
 		if y1 <= y0 {
 			y1 = y0 + 1
+			if y1 > r.Max.Y {
+				y1 = r.Max.Y
+				y0 = y1 - 1
+			}
 		}
 		fillRect(gtx.Ops, image.Rect(r.Min.X+cx, y0, r.Min.X+cx+1, y1), lc)
 	}
