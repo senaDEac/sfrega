@@ -150,7 +150,8 @@ type uiState struct {
 	activePL                 *plw
 
 	confirmOpen  bool
-	confirmKind  int // 1 = shuffle, 2 = plays, 3 = tags
+	confirmKind  int    // 1 = shuffle, 2 = plays, 3 = tags, 4 = pasta
+	confirmDir   string // pasta alvo do confirmKind 4
 	confirmScale int
 
 	// Android: painel secundário ativo dentro da janela única
@@ -228,6 +229,7 @@ type uiState struct {
 	gridBtns     []uibtn
 	menuFile     bool
 	menuCfg      bool
+	menuFolders  bool
 
 	// lupa da barra compacta (desktop): passar o mouse sobre os botões
 	// EQ/PL abre a fileira ampliada RD/VD/EQ/PL; shadeHov rastreia a

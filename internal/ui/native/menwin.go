@@ -95,6 +95,7 @@ type mrow struct {
 	iconTxt string          // texto desenhado sobre o sprite (fonte TEXT.png)
 	extras  []*mrow         // botões extras no fim da linha (mesmas características)
 	act     func()
+	onDbl   func() // duplo-clique (tem precedência sobre act)
 }
 
 // toggleMenu abre/fecha a janela de menu.
@@ -537,6 +538,20 @@ func (ui *uiState) menuRows() []mrow {
 			rows = append(rows, mrow{label: language.T("menu.counters.reset_tags"), indent: 2,
 				act: func() { ui.openConfirm(3) }})
 		}
+		rows = append(rows, mrow{label: "Folders", indent: 1, kind: 2,
+			act: func() { ui.menuFolders = !ui.menuFolders }})
+		if ui.menuFolders {
+			for _, d := range loadDirList("pldirs.txt") {
+				dir := d
+				rows = append(rows, mrow{label: dir, indent: 2,
+					onDbl: func() {
+						ui.mu.Lock()
+						ui.confirmDir = dir
+						ui.mu.Unlock()
+						ui.openConfirm(4)
+					}})
+			}
+		}
 		rows = append(rows, mrow{label: language.T("menu.spectrum"), indent: 1, kind: 2,
 			act: func() { ui.menuSpec = !ui.menuSpec }})
 		if ui.menuSpec {
@@ -647,7 +662,17 @@ func (ui *uiState) menuDrawRow(gtx layout.Context, row mrow, bi *int, y, rowRigh
 		}
 	})
 	if clicked {
-		row.act()
+		if row.onDbl != nil {
+			now := time.Now()
+			if now.Sub(b.lastClick) < 500*time.Millisecond {
+				b.lastClick = time.Time{}
+				row.onDbl()
+			} else {
+				b.lastClick = now
+			}
+		} else {
+			row.act()
+		}
 	}
 	if len(row.extras) > 0 && !row.sep {
 		bx := rx + mainW + 8

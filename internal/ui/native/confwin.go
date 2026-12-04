@@ -3,6 +3,7 @@ package native
 import (
 	"image"
 	"image/color"
+	"path/filepath"
 	"time"
 
 	"gioui.org/app"
@@ -117,6 +118,8 @@ func (ui *uiState) layoutConfirm(gtx layout.Context) {
 		msg = language.T("confirm.reset_plays")
 	case 3:
 		msg = language.T("confirm.reset_tags")
+	case 4:
+		msg = "Remover a pasta da lista?\n" + ui.confirmDir
 	default:
 		msg = "?"
 	}
@@ -165,6 +168,17 @@ func (ui *uiState) layoutConfirm(gtx layout.Context) {
 			ui.p.ResetPlayCounts()
 		case 3:
 			ui.p.ResetTags()
+		case 4:
+			if pl := ui.plMain; pl != nil {
+				kept := pl.dirs[:0]
+				for _, d := range pl.dirs {
+					if filepath.Clean(d) != filepath.Clean(ui.confirmDir) {
+						kept = append(kept, d)
+					}
+				}
+				pl.dirs = kept
+				pl.saveDirsFile()
+			}
 		}
 		ui.closeConfirm()
 	}

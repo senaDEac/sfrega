@@ -81,6 +81,12 @@ func Prepare(args []string) (*player.Player, []string, error) {
 			}
 		}
 	}
+	// a playlist carrega mesmo com stream retomado: sem isso a janela
+	// Playlist abre vazia enquanto a rádio toca (liveTitle mantém
+	// index=-1, então a faixa 0 não começa a tocar sozinha)
+	if len(tracks) > 0 {
+		p.SetTracks(tracks)
+	}
 	if !streamResumed && len(tracks) > 0 {
 		var last, fracStr string
 		if b, err := os.ReadFile(filepath.Join(filepath.Dir(player.PlaylistFilePath()), "resume.txt")); err == nil {
@@ -90,7 +96,6 @@ func Prepare(args []string) (*player.Player, []string, error) {
 				fracStr = strings.TrimSpace(lines[1])
 			}
 		}
-		p.SetTracks(tracks)
 		found := false
 		frac, _ := strconv.ParseFloat(fracStr, 64)
 		for i, t := range tracks {
