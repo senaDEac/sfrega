@@ -1632,6 +1632,14 @@ func Run(p *player.Player, musicDirs []string) error {
 						}
 						mpvSync(u)
 						iptvPreviewSync("")
+					} else if mpvAndroidAvail() {
+						// mpv-android instalado: mesmo esquema do desktop
+						// (sem stop remoto — o app mpv é quem manda)
+						if u != "" && ui.p.Playing() {
+							ui.p.SetStreamInfo(cn, u)
+							mpvAndroidPlay(u)
+						}
+						iptvPreviewSync("")
 					} else if ui.plVideo.win != nil && ui.plVideo.iptvBoxOn() {
 						iptvPreviewSync(u)
 					} else {

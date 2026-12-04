@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 )
@@ -123,12 +124,45 @@ func mpvIPC(args ...string) {
 	_, _ = conn.Read(buf)
 }
 
+// ---- mpv-android (intent via OverlayService) ----
+// O Java grava mpv.avail ("1"/"0") conforme o app está instalado; o Go
+// pede reprodução gravando a url em mpvreq.txt — o serviço dispara um
+// VIEW intent p/ is.xyz.mpv/.MPVActivity.
+
+func mpvDataPath(name string) string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, name)
+}
+
+// mpvAndroidAvail informa se o mpv-android está instalado (flag gravada
+// pelo OverlayService a cada ~20s).
+func mpvAndroidAvail() bool {
+	b, err := os.ReadFile(mpvDataPath("mpv.avail"))
+	return err == nil && strings.TrimSpace(string(b)) == "1"
+}
+
+// mpvAndroidPlay pede ao OverlayService que abra a url no mpv.
+func mpvAndroidPlay(url string) {
+	if p := mpvDataPath("mpvreq.txt"); p != "" {
+		_ = os.WriteFile(p, []byte(url), 0o644)
+	}
+}
+
 // playIPTVChannel toca um canal: no desktop o mpv assume A/V (janela
-// dedicada); no Android segue o PlayStream + preview interno.
+// dedicada); no Android com mpv instalado dispara intent p/ o app;
+// sem mpv segue o PlayStream + preview interno.
 func playIPTVChannel(pl *plw, name, url string) {
 	if mpvUsable() {
 		pl.ui.p.SetStreamInfo(name, url)
 		mpvEnsure(url)
+		return
+	}
+	if mpvAndroidAvail() {
+		pl.ui.p.SetStreamInfo(name, url)
+		mpvAndroidPlay(url)
 		return
 	}
 	_ = pl.ui.p.PlayStream(name, url)
