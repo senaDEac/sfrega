@@ -44,9 +44,6 @@ public class OverlayService extends Service {
 	private Handler viewThread;
 	private long lastPickMtime;
 	private long lastFgMtime;
-	private long lastMpvMtime;
-	private int mpvPollCount;
-	private boolean mpvAvail = false;
 	private boolean starting;
 	private boolean fadingOut;
 	private android.animation.ValueAnimator fadeAnim;
@@ -743,43 +740,6 @@ public class OverlayService extends Service {
 						fi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 						startActivity(fi);
 					} catch (Throwable ignored) {}
-				}
-				// mpv-android instalado? re-checa a cada ~20s p/ cobrir
-				// instalação posterior ao boot do app
-				if (++mpvPollCount % 40 == 1) {
-					boolean ok = false;
-					try {
-						getPackageManager().getPackageInfo("is.xyz.mpv", 0);
-						ok = true;
-					} catch (Throwable ignored) {}
-					if (ok != mpvAvail) {
-						mpvAvail = ok;
-						try {
-							java.nio.file.Files.write(
-								new File(dataDir(), "mpv.avail").toPath(),
-								(ok ? "1" : "0").getBytes("UTF-8"));
-						} catch (Throwable ignored) {}
-					}
-				}
-				// pedido de reprodução no mpv (canal IPTV): Go grava a
-				// url em mpvreq.txt — dispara VIEW intent p/ o app mpv
-				java.io.File mr = new File(dataDir(), "mpvreq.txt");
-				if (mr.exists() && mr.lastModified() != lastMpvMtime) {
-					lastMpvMtime = mr.lastModified();
-					String url = "";
-					try {
-						url = new String(java.nio.file.Files.readAllBytes(
-							mr.toPath()), "UTF-8").trim();
-					} catch (Throwable ignored) {}
-					if (!url.isEmpty() && mpvAvail) {
-						try {
-							Intent mi = new Intent(Intent.ACTION_VIEW);
-							mi.setDataAndType(android.net.Uri.parse(url), "video/*");
-							mi.setClassName("is.xyz.mpv", "is.xyz.mpv.MPVActivity");
-							mi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-							startActivity(mi);
-						} catch (Throwable ignored) {}
-					}
 				}
 				poller.postDelayed(this, 500);
 			}

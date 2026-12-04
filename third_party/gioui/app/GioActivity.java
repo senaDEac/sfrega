@@ -4,6 +4,7 @@ package org.gioui;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.os.Handler;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.view.ViewGroup;
@@ -14,6 +15,48 @@ import android.widget.FrameLayout;
 public final class GioActivity extends Activity {
 	private GioView view;
 	public FrameLayout layer;
+	// mpv-android: Go grava mpvreq.txt com a url do canal — este poller
+	// dispara o VIEW intent p/ is.xyz.mpv/.MPVActivity. mpv.avail diz ao
+	// Go se o app está instalado (re-checa a cada ~20s).
+	private Handler mpvPoller;
+	private long lastMpvMtime;
+	private int mpvPollCount;
+	private boolean mpvAvail;
+
+	private final Runnable mpvTick = new Runnable() {
+		@Override public void run() {
+			try {
+				java.io.File dir = Gio.dataDir(GioActivity.this);
+				if (++mpvPollCount % 40 == 1) {
+					boolean ok = false;
+					try {
+						getPackageManager().getPackageInfo("is.xyz.mpv", 0);
+						ok = true;
+					} catch (Throwable ignored) {}
+					if (ok != mpvAvail) {
+						mpvAvail = ok;
+						java.nio.file.Files.write(
+							new java.io.File(dir, "mpv.avail").toPath(),
+							(ok ? "1" : "0").getBytes("UTF-8"));
+					}
+				}
+				java.io.File mr = new java.io.File(dir, "mpvreq.txt");
+				if (mr.exists() && mr.lastModified() != lastMpvMtime) {
+					lastMpvMtime = mr.lastModified();
+					String url = new String(java.nio.file.Files.readAllBytes(
+						mr.toPath()), "UTF-8").trim();
+					if (!url.isEmpty() && mpvAvail) {
+						Intent mi = new Intent(Intent.ACTION_VIEW);
+						mi.setDataAndType(android.net.Uri.parse(url), "video/*");
+						mi.setClassName("is.xyz.mpv", "is.xyz.mpv.MPVActivity");
+						mi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+						startActivity(mi);
+					}
+				}
+			} catch (Throwable ignored) {}
+			mpvPoller.postDelayed(this, 500);
+		}
+	};
 
 	@Override public void onCreate(Bundle state) {
             super.onCreate(state);
@@ -31,9 +74,12 @@ public final class GioActivity extends Activity {
             layer.addView(view);
             setContentView(layer);
             onNewIntent(this.getIntent());
+            mpvPoller = new Handler(getMainLooper());
+            mpvPoller.postDelayed(mpvTick, 500);
 	}
 
 	@Override public void onDestroy() {
+		if (mpvPoller != null) mpvPoller.removeCallbacks(mpvTick);
 		view.destroy();
 		super.onDestroy();
 	}
