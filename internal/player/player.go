@@ -136,6 +136,7 @@ type Player struct {
 	shuffle     atomic.Bool
 	shufRemain  []int         // faixas restantes da lista ativa em ordem embaralhada
 	volume      atomic.Uint32 // float32 bits
+	speed       atomic.Uint64 // float64 bits (velocidade de reprodução)
 	eq          atomic.Value  // *eqState
 	preamp      atomic.Uint32 // float32 bits (ganho pré-EQ em dB, clamp ±12)
 	pan         atomic.Uint32 // float32 bits (-1 esquerda .. +1 direita)
@@ -1182,6 +1183,22 @@ func (p *Player) SetPreamp(db float64) {
 
 func (p *Player) Preamp() float32 { return math.Float32frombits(p.preamp.Load()) }
 
+// Speed devolve a velocidade de reprodução (1.0 = normal).
+func (p *Player) Speed() float64 {
+	return math.Float64frombits(p.speed.Load())
+}
+
+// SetSpeed define a velocidade de reprodução (clamp 0.1..8).
+func (p *Player) SetSpeed(f float64) {
+	if f < 0.1 {
+		f = 0.1
+	}
+	if f > 8 {
+		f = 8
+	}
+	p.speed.Store(math.Float64bits(f))
+}
+
 // SetBalance define o balanço -1 (esquerda) .. +1 (direita).
 func (p *Player) SetBalance(b float32) {
 	if b < -1 {
@@ -1622,12 +1639,50 @@ func (p *Player) duration(path string, rate uint32) time.Duration {
 	return time.Duration(frames) * time.Second / time.Duration(rate)
 }
 
+// speedResampler reamostra PCM por interpolação linear com fase
+// contínua entre chunks: pos é a posição de leitura (em frames de
+// entrada) dentro do chunk corrente.
+type speedResampler struct{ pos float64 }
+
+// process devolve o PCM reamostrado (speedx frames de saída por frame
+// de entrada). speed == 1 devolve a entrada sem cópia.
+func (r *speedResampler) process(in []float32, channels int, speed float64) []float32 {
+	nIn := len(in) / channels
+	if nIn < 2 || speed == 1 {
+		r.pos = 0 // sem resample: realinha a fase p/ quando voltar != 1
+		return in
+	}
+	step := 1.0 / speed
+	out := make([]float32, 0, int(float64(nIn)*speed)*channels+channels)
+	for r.pos < float64(nIn)-1 {
+		i := int(r.pos)
+		f := float32(r.pos - float64(i))
+		i1 := i + 1
+		if i1 >= nIn {
+			i1 = nIn - 1
+		}
+		for c := 0; c < channels; c++ {
+			a := in[i*channels+c]
+			b := in[i1*channels+c]
+			out = append(out, a+(b-a)*f)
+		}
+		r.pos += step
+	}
+	r.pos -= float64(nIn) - 1
+	if r.pos < 0 {
+		r.pos = 0
+	}
+	return out
+}
+
 // decodeLoop decodifica a faixa, aplica EQ/preamp, alimenta analisador e ring buffer.
 func (p *Player) decodeLoop(dec pcmDecoder, rate, channels uint32, stop <-chan struct{}, path string, live bool) {
 	chBuf := make([]float32, decodeChunkFrames*channels)
 	eq := p.eq.Load().(*eqState)
 	preamp := p.Preamp()
 	shufCounted := false
+	var rs speedResampler
+	var rsBase uint64 // decoded esperado no início do chunk (seek reseta)
 	// correlação L/R acumulada p/ detectar faixa essencialmente mono
 	var cN, cSl, cSr, cSll, cSrr, cSlr float64
 	for {
@@ -1652,6 +1707,11 @@ func (p *Player) decodeLoop(dec pcmDecoder, rate, channels uint32, stop <-chan s
 			p.emit(Event{Kind: "eof", Index: p.index})
 			p.autoAdvance()
 			return
+		}
+		// seek/troca externa de decoded zera a fase do resampler
+		if d := p.decoded.Load(); d != rsBase {
+			rs.pos = 0
+			rsBase = d
 		}
 		samples := int(frames) * int(channels)
 		chunk := chBuf[:samples]
@@ -1707,10 +1767,16 @@ func (p *Player) decodeLoop(dec pcmDecoder, rate, channels uint32, stop <-chan s
 		p.analyzeQ = append(p.analyzeQ, pcmChunk{
 			start: p.decoded.Load(), pcm: cp}) // decoded = início do chunk
 		p.aqMu.Unlock()
+		// resample p/ velocidade de reprodução (fase contínua entre chunks)
+		sp := p.Speed()
+		if sp <= 0 {
+			sp = 1
+		}
+		out := rs.process(chunk, int(channels), sp)
 		// escreve no ring buffer (parcial + espera)
 		written := 0
-		for written < samples {
-			n := p.rb.Write(chunk[written:])
+		for written < len(out) {
+			n := p.rb.Write(out[written:])
 			if n == 0 {
 				time.Sleep(2 * time.Millisecond)
 				continue
@@ -1718,9 +1784,15 @@ func (p *Player) decodeLoop(dec pcmDecoder, rate, channels uint32, stop <-chan s
 			written += n
 		}
 		p.decoded.Add(uint64(frames))
+		rsBase += uint64(frames)
 		// >=15s reproduzidos: conta 1 no shuffle da faixa (uma vez por play)
 		if !shufCounted && channels > 0 {
-			played := p.decoded.Load() - p.rb.Available()/uint64(channels)
+			sp := p.Speed()
+			if sp <= 0 {
+				sp = 1
+			}
+			availIn := uint64(float64(p.rb.Available()) / float64(channels) / sp)
+			played := p.decoded.Load() - availIn
 			if float64(played)/float64(rate) >= 15 {
 				shufCounted = true
 				p.mu.Lock()
@@ -1880,7 +1952,13 @@ func (p *Player) playedFrames(rate, channels uint32) uint64 {
 	if ch == 0 {
 		ch = 2
 	}
-	buffered := avail / ch
+	// rb guarda frames de SAÍDA (pós-resample): converte p/ frames de
+	// entrada dividindo pela velocidade antes de descontar do decoded
+	sp := p.Speed()
+	if sp <= 0 {
+		sp = 1
+	}
+	buffered := uint64(float64(avail) / float64(ch) / sp)
 	if dec > buffered {
 		return dec - buffered
 	}

@@ -571,8 +571,53 @@ func (ui *uiState) volBal(gtx layout.Context, R func(int, int, int, int) image.R
 	}
 
 	ui.spr(gtx, "BALANCE", R(9, 0, 38, 13), R(177, 52, 38, 13))
+	if !ui.balDrag.active {
+		si := 0
+		best := 1e9
+		for i, s := range speedVals {
+			if d := math.Abs(ui.p.Speed() - s); d < best {
+				best = d
+				si = i
+			}
+		}
+		ui.balDrag.val = (float32(si) + 0.5) / 5
+	}
 	ui.spr(gtx, "BALANCE", R(15, 422, 14, 11), R(177+int(ui.balDrag.val*24), 53, 14, 11))
 	ui.scrub(gtx, &ui.balDrag, R(177, 52, 38, 13))
+
+	// número flutuante da velocidade sobre o slider de balance,
+	// mesmo esquema do número de sensibilidade
+	alpha2 := float32(0)
+	if ui.balDrag.active {
+		alpha2 = 1
+	} else if d := time.Since(ui.sensFadeT); d < 600*time.Millisecond {
+		alpha2 = 1 - float32(d)/float32(600*time.Millisecond)
+	}
+	if alpha2 > 0 {
+		si := int(math.Round(float64(ui.balDrag.val)*5 - 0.5))
+		if si < 0 {
+			si = 0
+		}
+		if si > 4 {
+			si = 4
+		}
+		lbl := "-0.5"
+		if si > 0 {
+			lbl = fmt.Sprintf("%.1f", speedVals[si])
+		}
+		bob := int(math.Sin(float64(time.Now().UnixMilli())/400.0) * 1.5)
+		const sensSp = unit.Sp(40)
+		dim := ui.textDim(gtx, ui.fontBold, sensSp, lbl)
+		base := image.Pt(196-dim.X/2, 6+bob)
+		white := color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
+		op := paint.PushOpacity(gtx.Ops, alpha2)
+		for _, o := range [8]image.Point{{-2, 0}, {2, 0}, {0, -2}, {0, 2},
+			{-2, -2}, {2, -2}, {-2, 2}, {2, 2}} {
+			ui.textAt(gtx, ui.fontBold, sensSp, lbl, white, base.Add(o))
+		}
+		ui.textAt(gtx, ui.fontBold, sensSp, lbl, ui.skinTextColor(), base)
+		op.Pop()
+	}
 }
 
 // eqplBtns desenha botões EQ e PL (SHUFREP.png, 4 estados).

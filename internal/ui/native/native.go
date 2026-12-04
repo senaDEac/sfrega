@@ -704,6 +704,30 @@ func saveSpecSel(code string) {
 	_ = os.WriteFile(p, []byte(code+"\n"), 0o644)
 }
 
+// speedVals: velocidades das 5 posições do dial (esq→dir). O rótulo da
+// posição 0 é "-0.5" (metade da velocidade), exibido na UI.
+var speedVals = [5]float64{0.5, 1, 1.5, 2, 2.5}
+
+// loadSpeed lê configs/speed.txt (velocidade global, padrão 1.0).
+func loadSpeed() float64 {
+	b, err := os.ReadFile(configPath("speed.txt"))
+	if err != nil {
+		return 1
+	}
+	v, err := strconv.ParseFloat(strings.TrimSpace(string(b)), 64)
+	if err != nil || v <= 0 {
+		return 1
+	}
+	return v
+}
+
+// saveSpeed grava a velocidade global para a próxima sessão.
+func saveSpeed(f float64) {
+	p := configPath("speed.txt")
+	_ = os.MkdirAll(filepath.Dir(p), 0o755)
+	_ = os.WriteFile(p, []byte(strconv.FormatFloat(f, 'g', -1, 64)+"\n"), 0o644)
+}
+
 // applySpec troca a variante do analisador ("" ou "padrao" = visual original).
 func (ui *uiState) applySpec(code string) {
 	ui.specName = code
@@ -748,9 +772,9 @@ func (ui *uiState) specSensVal() float32 {
 }
 
 // specSensGain devolve o multiplicador de ganho do espectro:
-// 0.5 -> 1.0 (padrão), 0 -> 0.25, 1 -> 4.0 (escala exponencial).
+// 0.5 -> 1.2 (padrão +20%), 0 -> 0.3, 1 -> 4.8 (escala exponencial).
 func (ui *uiState) specSensGain() float64 {
-	return math.Pow(2, 4*(float64(ui.specSensVal())-0.5))
+	return 1.2 * math.Pow(2, 4*(float64(ui.specSensVal())-0.5))
 }
 
 // specSensSet grava o ajuste do contexto atual; voltar ao centro
@@ -1426,8 +1450,21 @@ func Run(p *player.Player, musicDirs []string) error {
 	for _, d := range musicDirs {
 		ui.plMain.addDir(d)
 	}
-	ui.balDrag.val = 0.5
-	ui.balDrag.commit = func(v float32) { p.SetBalance(v*2 - 1) }
+	ui.balDrag.val = 0.3 // velocidade 1.0 (detente 2 de 5)
+	ui.balDrag.commit = func(t float32) {
+		idx := int(t * 5)
+		if idx < 0 {
+			idx = 0
+		}
+		if idx > 4 {
+			idx = 4
+		}
+		ui.balDrag.val = (float32(idx) + 0.5) / 5
+		ui.p.SetSpeed(speedVals[idx])
+		saveSpeed(speedVals[idx])
+	}
+	ui.balDrag.releaseFn = func(float32) { ui.sensFadeT = time.Now() }
+	ui.p.SetSpeed(loadSpeed())
 	ui.posDrag.commit = func(v float32) { p.SeekFraction(float64(v)) }
 	ui.posDrag.releaseCommit = true
 
@@ -2176,6 +2213,15 @@ func (ui *uiState) spectrumDrawP(gtx layout.Context, r image.Rectangle, peaks, c
 
 	for i := 0; i < n; i++ {
 		v := vals[i] * float32(gain)
+		// paleta fire: barras 1-6 -30%, 7-8 -20%
+		if spec != nil && spec.Palette == "fire" {
+			switch {
+			case i <= 5:
+				v *= 0.7
+			case i == 6 || i == 7:
+				v *= 0.8
+			}
+		}
 		if v < 0 {
 			v = 0
 		}
