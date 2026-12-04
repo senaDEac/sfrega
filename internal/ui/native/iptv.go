@@ -300,7 +300,7 @@ func (pl *plw) plIPTVView(gtx layout.Context, listR image.Rectangle) {
 				pl.saveJSON()
 			} else if it.ch != nil && dbl {
 				b.lastClick = time.Time{}
-				_ = pl.ui.p.PlayStream(it.ch.Name, it.ch.URL)
+				playIPTVChannel(pl, it.ch.Name, it.ch.URL)
 			}
 		}
 	}

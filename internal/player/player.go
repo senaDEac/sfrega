@@ -1608,6 +1608,29 @@ func (p *Player) PlayStream(name, url string) error {
 	return nil
 }
 
+// SetStreamInfo marca um stream como corrente sem decodificar áudio —
+// usado quando um player externo (mpv) assume a saída de A/V. Para a UI
+// equivale a um PlayStream, mas playing fica false (não há decoder).
+func (p *Player) SetStreamInfo(name, url string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.queue = nil
+	p.qpos = -1
+	p.shufRemain = nil
+	p.index = -1
+	p.liveTitle = name
+	p.liveURL = url
+	p.closeTrackLocked()
+	p.rb.Clear()
+	p.clearAnalyzeQ()
+	p.decoded.Store(0)
+	p.playing.Store(false)
+	p.emit(Event{Kind: "track-change", Index: -1, Title: name})
+	if p.listFile != "" {
+		_ = os.WriteFile(p.streamPath(), []byte(name+"\t"+url), 0o644)
+	}
+}
+
 // warmDuration calcula o total de frames da faixa em background.
 // Para MP3 sem header VBR o miniaudio varre o arquivo decodificando —
 // caro demais para rodar na thread de UI/playback. Usa um decoder

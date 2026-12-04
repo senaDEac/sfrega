@@ -1616,17 +1616,30 @@ func Run(p *player.Player, musicDirs []string) error {
 					}
 				}
 				// mantém o decoder de vídeo do preview IPTV alinhado ao
-				// canal tocando ("" para quando a janela/view está inativa)
+				// canal tocando; no desktop o mpv assume o A/V (janela
+				// dedicada) e o preview interno fica desligado
 				if ui.plVideo != nil {
-					var u string
-					if ui.plVideo.win != nil && ui.plVideo.showIPTV {
-						if ch := ui.plVideo.iptvNowPlaying(); ch != nil {
-							u = ch.URL
-						}
+					var u, cn string
+					if ch := ui.plVideo.iptvNowPlaying(); ch != nil {
+						u, cn = ch.URL, ch.Name
 					}
-					iptvPreviewSync(u)
+					if mpvUsable() {
+						// stream IPTV retomado via PlayStream (boot):
+						// converte p/ saída mpv uma única vez
+						if u != "" && ui.p.Playing() {
+							ui.p.SetStreamInfo(cn, u)
+							mpvEnsure(u)
+						}
+						mpvSync(u)
+						iptvPreviewSync("")
+					} else if ui.plVideo.win != nil && ui.plVideo.iptvBoxOn() {
+						iptvPreviewSync(u)
+					} else {
+						iptvPreviewSync("")
+					}
 				} else {
 					iptvPreviewSync("")
+					mpvSync("")
 				}
 				if ui.winMenu != nil {
 					ui.winMenu.Invalidate()
