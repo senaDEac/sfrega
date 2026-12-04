@@ -1586,9 +1586,13 @@ func Run(p *player.Player, musicDirs []string) error {
 				if ui.ovlWin != nil {
 					ui.ovlWin.Invalidate()
 				}
-				// preview IPTV: vídeo ao vivo pede repaint contínuo
-				if ui.plVideo != nil && ui.plVideo.win != nil && iptvPreviewActive() {
-					ui.plVideo.win.Invalidate()
+				// preview IPTV: repaint só quando chega frame novo —
+				// evita damage contínuo no Xorg/compositor
+				if ui.plVideo != nil && ui.plVideo.win != nil {
+					if seq := iptvPreviewSeq(); seq != 0 && seq != ui.plVideo.iptvDrawnSeq {
+						ui.plVideo.iptvDrawnSeq = seq
+						ui.plVideo.win.Invalidate()
+					}
 				}
 				if ui.updPhase != 0 && ui.winMenu != nil {
 					ui.winMenu.Invalidate()

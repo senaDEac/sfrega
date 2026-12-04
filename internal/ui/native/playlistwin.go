@@ -93,6 +93,7 @@ type plw struct {
 	iptvResizeOn  bool
 	iptvResizeW0  int
 	iptvResizeH0  int
+	iptvDrawnSeq  uint64 // último seq de frame do preview já repintado
 
 	plScrollDragging bool
 	plScrollDragLast float32

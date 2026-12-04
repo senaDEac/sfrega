@@ -16,6 +16,8 @@ import (
 	"sfrega/internal/audio"
 	"sfrega/internal/language"
 
+	xdraw "golang.org/x/image/draw"
+
 	"gioui.org/layout"
 	"gioui.org/op/clip"
 	"gioui.org/unit"
@@ -382,12 +384,16 @@ func iptvPreviewSync(url string) {
 	}
 }
 
-// iptvPreviewActive informa se há decoder de vídeo ativo (o ticker rápido
-// usa p/ invalidar a janela do vídeo a ~30fps).
-func iptvPreviewActive() bool {
+// iptvPreviewSeq devolve o seq do frame mais recente (0 = sem preview).
+// O ticker rápido usa para invalidar a janela só quando há frame novo.
+func iptvPreviewSeq() uint64 {
 	iptvPrev.mu.Lock()
 	defer iptvPrev.mu.Unlock()
-	return iptvPrev.cur != nil
+	if iptvPrev.cur == nil {
+		return 0
+	}
+	_, seq := iptvPrev.cur.Frame()
+	return seq
 }
 
 // iptvPreviewFrame devolve o frame mais recente do preview.
@@ -410,9 +416,9 @@ func (pl *plw) plIPTVNowBox(gtx layout.Context, r image.Rectangle) {
 	if ch == nil {
 		return
 	}
-	// vídeo ao vivo do canal (frames ~15fps do preview ffmpeg)
-	if img, _ := iptvPreviewFrame(); img != nil {
-		blitFit(gtx, img, r.Inset(2))
+	// vídeo ao vivo do canal (frames ~30fps do preview ffmpeg)
+	if img, seq := iptvPreviewFrame(); img != nil {
+		pl.blitIPTVFrame(gtx, img, seq, r.Inset(2))
 		return
 	}
 	if ch.Logo == "" {
@@ -426,6 +432,43 @@ func (pl *plw) plIPTVNowBox(gtx layout.Context, r image.Rectangle) {
 		pl.ui.textAt(gtx, pl.ui.fontUI, unit.Sp(8), ch.Name, colRadioDim,
 			image.Pt(r.Min.X+4, r.Min.Y+6))
 	}
+}
+
+// iptvFrameCache guarda a última versão escalonada do frame de vídeo —
+// o affine do Gio não escala de forma confiável (mesmo motivo do
+// sprFit), então o escalonamento é feito em Go, uma vez por frame.
+var iptvFrameCache struct {
+	mu   sync.Mutex
+	seq  uint64
+	w, h int
+	img  *image.RGBA
+}
+
+// blitIPTVFrame desenha o frame 320x180 em box com escala uniforme,
+// pré-escalonado em Go (letterbox igual ao blitFit).
+func (pl *plw) blitIPTVFrame(gtx layout.Context, src *image.RGBA, seq uint64, box image.Rectangle) {
+	if src == nil || box.Empty() {
+		return
+	}
+	dst := fitRect(src, box)
+	if dst.Empty() {
+		return
+	}
+	dw, dh := dst.Dx(), dst.Dy()
+	iptvFrameCache.mu.Lock()
+	if iptvFrameCache.seq == seq && iptvFrameCache.w == dw && iptvFrameCache.h == dh && iptvFrameCache.img != nil {
+		img := iptvFrameCache.img
+		iptvFrameCache.mu.Unlock()
+		blit(gtx, img, dst)
+		return
+	}
+	iptvFrameCache.mu.Unlock()
+	out := image.NewRGBA(image.Rect(0, 0, dw, dh))
+	xdraw.BiLinear.Scale(out, out.Bounds(), src, src.Bounds(), xdraw.Over, nil)
+	iptvFrameCache.mu.Lock()
+	iptvFrameCache.seq, iptvFrameCache.w, iptvFrameCache.h, iptvFrameCache.img = seq, dw, dh, out
+	iptvFrameCache.mu.Unlock()
+	blit(gtx, out, dst)
 }
 
 // plIPTVResize desenha a orelha de resize (triângulo branco) no canto

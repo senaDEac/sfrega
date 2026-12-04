@@ -4,14 +4,17 @@ import (
 	"bufio"
 	"image"
 	"io"
+	"os"
 	"os/exec"
+	"runtime"
 	"sync"
 	"time"
 )
 
 // VideoPreview decodifica o vídeo de um stream ao vivo (IPTV) via ffmpeg:
-// saída rawvideo RGBA em pipe, amostrada a ~15 fps. O consumidor busca o
-// frame mais recente com Frame() — frames intermediários são descartados.
+// saída rawvideo RGBA em pipe, guardando o frame mais recente (~30 fps).
+// O consumidor busca o frame atual com Frame() — frames já substituídos
+// são descartados.
 // Requer ffmpeg no PATH; usa as mesmas flags de reconexão do StreamDecoder.
 type VideoPreview struct {
 	cmd  *exec.Cmd
@@ -28,17 +31,45 @@ const (
 	prevH = 180
 )
 
+// vaapiOK indica se há GPU VA-API utilizável (só desktop Linux; o ffmpeg
+// do Android não é compilado com libva).
+func vaapiOK() bool {
+	if runtime.GOOS == "android" {
+		return false
+	}
+	_, err := os.Stat("/dev/dri/renderD128")
+	return err == nil
+}
+
 // OpenVideoPreview inicia o ffmpeg para url. O processo pode demorar a
 // entregar o primeiro frame (conexão + keyframe); Frame() devolve nil
-// até lá.
+// até lá. No desktop tenta decode VA-API (GPU) com fallback p/ software.
 func OpenVideoPreview(url string) (*VideoPreview, error) {
-	cmd := exec.Command(ffmpegBin(),
+	args := []string{
 		"-hide_banner", "-loglevel", "error",
 		"-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
+	}
+	vf := "scale=320:180"
+	if vaapiOK() {
+		args = append(args,
+			"-hwaccel", "vaapi", "-hwaccel_device", "/dev/dri/renderD128",
+			"-hwaccel_output_format", "vaapi")
+		// frames saem da GPU p/ memória só no tamanho final — decode
+		// inteiro roda no hardware
+		vf = "hwdownload,format=nv12,scale=320:180,format=rgba"
+	} else {
+		// decode em baixa resolução: a caixa é ~176px, decodificar
+		// 1080p inteiro só trava o pipeline (opção do decoder → antes do -i)
+		args = append(args, "-lowres", "2")
+	}
+	args = append(args,
 		"-i", url,
-		"-vf", "scale=320:180",
+		// sem áudio/legendas — só o vídeo interessa aqui
+		"-an", "-sn", "-dn",
+		"-vf", vf,
 		"-f", "rawvideo", "-pix_fmt", "rgba",
 		"pipe:1")
+	cmd := exec.Command(ffmpegBin(), args...)
 	cmd.Env = ffmpegCmdEnv()
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -69,7 +100,8 @@ func (v *VideoPreview) Close() {
 	})
 }
 
-// readLoop consome frames rawvideo do pipe; guarda só ~1 a cada 66 ms.
+// readLoop consome frames rawvideo do pipe; guarda ~1 a cada 33 ms
+// (a janela repinta a 30fps — guardar todos só geraria lixo).
 func (v *VideoPreview) readLoop(r *bufio.Reader) {
 	defer close(v.done)
 	size := prevW * prevH * 4
@@ -80,7 +112,7 @@ func (v *VideoPreview) readLoop(r *bufio.Reader) {
 			return
 		}
 		now := time.Now()
-		if now.Sub(last) < 66*time.Millisecond {
+		if now.Sub(last) < 33*time.Millisecond {
 			continue
 		}
 		last = now
