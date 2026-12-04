@@ -25,15 +25,16 @@ import (
 	"golang.org/x/image/bmp"
 )
 
-//go:embed 00/*.png 00/VISCOLOR.TXT
+//go:embed 00/*.png 00/VISCOLOR.TXT 00/PLEDIT.TXT
 var baseFS embed.FS
 
 // Skin contém os bitmaps de uma skin do Winamp.
 type Skin struct {
-	imgs map[string]*image.RGBA
-	vis  []color.NRGBA
-	mu   sync.Mutex
-	spr  map[string]*image.RGBA // cache de recortes
+	imgs   map[string]*image.RGBA
+	vis    []color.NRGBA
+	pledit map[string]color.NRGBA // cores do PLEDIT.TXT (Normal, NormalBG, ...)
+	mu     sync.Mutex
+	spr    map[string]*image.RGBA // cache de recortes
 }
 
 // OpenEmbedded carrega uma skin embutida no binário (ex.: "base-2.91").
@@ -204,9 +205,13 @@ func (s *Skin) loadFile(fileName string, data []byte) {
 		}
 		s.imgs[name] = toRGBA(im)
 	case ".TXT":
-		if strings.EqualFold(filepath.Base(fileName), "VISCOLOR.TXT") {
+		base := filepath.Base(fileName)
+		if strings.EqualFold(base, "VISCOLOR.TXT") {
 			s.vis = parseVisColors(string(data))
 			return
+		}
+		if strings.EqualFold(base, "PLEDIT.TXT") {
+			s.parsePLEdit(string(data))
 		}
 		return
 	}
@@ -341,4 +346,39 @@ func parseVisColors(txt string) []color.NRGBA {
 		}
 	}
 	return out
+}
+
+// parsePLEdit lê o PLEDIT.TXT da skin: linhas "Chave=#RRGGBB" na seção
+// [Text] (Normal, Current, NormalBG, SelectedBG, MBfg, MBbg, Font...).
+func (s *Skin) parsePLEdit(txt string) {
+	s.pledit = map[string]color.NRGBA{}
+	for _, line := range strings.Split(txt, "\n") {
+		line = strings.TrimSpace(strings.SplitN(line, "//", 2)[0])
+		if line == "" || strings.HasPrefix(line, "[") {
+			continue
+		}
+		kv := strings.SplitN(line, "=", 2)
+		if len(kv) != 2 {
+			continue
+		}
+		key := strings.TrimSpace(kv[0])
+		v := strings.TrimSpace(kv[1])
+		if len(v) != 7 || v[0] != '#' {
+			continue
+		}
+		n, err := strconv.ParseUint(v[1:], 16, 32)
+		if err != nil {
+			continue
+		}
+		s.pledit[key] = color.NRGBA{
+			R: uint8(n >> 16), G: uint8(n >> 8), B: uint8(n), A: 0xFF,
+		}
+	}
+}
+
+// PLEditColor devolve uma cor do PLEDIT.TXT da skin (ex.: "NormalBG",
+// "SelectedBG", "Current"). ok=false quando a skin não define a chave.
+func (s *Skin) PLEditColor(key string) (color.NRGBA, bool) {
+	c, ok := s.pledit[key]
+	return c, ok
 }

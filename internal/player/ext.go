@@ -1,6 +1,9 @@
 package player
 
-import "image"
+import (
+	"image"
+	"os"
+)
 
 // Este arquivo expõe, sem alterar o comportamento existente, o que a UI
 // precisa para derivar metadados de listas que não são a ativa (Radio/Video).
@@ -24,6 +27,52 @@ func (p *Player) DisplayNameForPath(path string) (string, bool) {
 // CoverForPath devolve a capa da faixa (nil até o warm extrair a arte).
 func (p *Player) CoverForPath(path string) image.Image {
 	return p.coverForPath(path)
+}
+
+// RefreshTracks relê os metadados das faixas cujo arquivo mudou desde o
+// último cache (mtime+size). indexPaths, quando não-nil, dispara o recálculo
+// dos índices de gênero/artista do player (use a lista ativa da janela).
+// Não toca em rating, plays, hashtags nem no estado de reprodução/shuffle.
+// Devolve quantas faixas foram relidas.
+func (p *Player) RefreshTracks(paths []string, indexPaths []string) int {
+	changed := 0
+	for _, path := range paths {
+		fi, err := os.Stat(path)
+		if err != nil {
+			continue
+		}
+		mt, sz := fi.ModTime().Unix(), fi.Size()
+		p.tagMu.Lock()
+		old, ok := p.tagCache[path]
+		same := ok && old.MTime == mt && old.Size == sz
+		p.tagMu.Unlock()
+		if same {
+			continue
+		}
+		t := readAudioTag(path)
+		p.tagMu.Lock()
+		if p.tagCache == nil {
+			p.tagCache = map[string]tagInfo{}
+		}
+		if c, ok := p.tagCache[path]; ok && t.Cover == "" && len(t.Art) == 0 {
+			t.Cover = c.Cover
+		}
+		if t.Cover == "" && len(t.Art) > 0 {
+			t.Cover = p.saveCover(path, t.Art)
+			t.Art = nil
+		}
+		p.tagCache[path] = t
+		p.tagMu.Unlock()
+		changed++
+	}
+	if changed > 0 {
+		p.saveTags()
+		if indexPaths != nil {
+			p.computeGenres(indexPaths)
+			p.computeArtists(indexPaths)
+		}
+	}
+	return changed
 }
 
 // WarmTracks preenche tags e capas de uma lista que não é a ativa, sem tocar

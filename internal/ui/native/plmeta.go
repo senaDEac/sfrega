@@ -54,6 +54,7 @@ func (pl *plw) rebuildMeta() {
 	seenG, seenA, seenAl, seenF := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for i, path := range pl.tracks {
 		artist, _, album, genre := m.p.TagsForPath(path)
+		artist, album, genre = textSanitize(artist), textSanitize(album), textSanitize(genre)
 		if genre != "" {
 			m.genreTracks[genre] = append(m.genreTracks[genre], i)
 			if !seenG[genre] {
@@ -169,7 +170,7 @@ func (m *plMeta) FolderTrackCount(dir string) int { return len(m.folderTracks[di
 
 func (m *plMeta) FolderCover(dir string) image.Image { return m.cover(m.folderFirst[dir]) }
 
-func (m *plMeta) FolderName(dir string) string { return filepath.Base(dir) }
+func (m *plMeta) FolderName(dir string) string { return textSanitize(filepath.Base(dir)) }
 
 // ---- faixas por índice (lista desta janela) ----
 
@@ -182,7 +183,8 @@ func (m *plMeta) TrackAt(i int) string {
 }
 
 func (m *plMeta) TrackTitle(i int) (string, bool) {
-	return m.p.DisplayNameForPath(m.TrackAt(i))
+	n, ok := m.p.DisplayNameForPath(m.TrackAt(i))
+	return textSanitize(n), ok
 }
 
 func (m *plMeta) TrackParts(i int) (artist, title string, hasMeta bool) {
@@ -191,17 +193,17 @@ func (m *plMeta) TrackParts(i int) (artist, title string, hasMeta bool) {
 		return "", "", false
 	}
 	a, t, _, _ := m.p.TagsForPath(path)
-	return a, t, t != "" || a != ""
+	return textSanitize(a), textSanitize(t), t != "" || a != ""
 }
 
 func (m *plMeta) TrackGenre(i int) string {
 	_, _, _, g := m.p.TagsForPath(m.TrackAt(i))
-	return g
+	return textSanitize(g)
 }
 
 func (m *plMeta) TrackAlbum(i int) string {
 	_, _, al, _ := m.p.TagsForPath(m.TrackAt(i))
-	return al
+	return textSanitize(al)
 }
 
 func (m *plMeta) TrackCover(i int) image.Image { return m.cover(m.TrackAt(i)) }

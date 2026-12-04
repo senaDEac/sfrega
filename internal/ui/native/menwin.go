@@ -8,6 +8,12 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/runes"
+	"golang.org/x/text/transform"
+	"golang.org/x/text/unicode/norm"
 
 	"gioui.org/app"
 	"gioui.org/f32"
@@ -580,15 +586,29 @@ func (ui *uiState) menuDrawRow(gtx layout.Context, row mrow, bi *int, y, rowRigh
 	(*bi)++
 	rx, rw, rh := 4, rowRight-4, menuRowH
 	hotA := float32(0)
+	updPh, updEl := 0, float32(0)
 	if row.hot {
-		hotA = ui.updAlpha()
+		updPh, updEl = ui.updState()
+		if updPh == 1 {
+			hotA = updEl
+			if hotA > 1 {
+				hotA = 1
+			}
+		}
 	}
 	mainW := rw
 	for _, ex := range row.extras {
 		mainW -= ex.iconSrc.Dx() + 8
 	}
 	clicked := ui.button(gtx, b, R(rx, y, mainW, rh), func(gtx layout.Context, down bool) {
+		lbl := row.label
 		tx := colMenuHiText
+		if row.hot && updPh == 2 {
+			lbl = language.T("menu.updated")
+			if math.Mod(float64(updEl)*4, 2) < 1 {
+				tx = color.NRGBA{R: 0x00, G: 0xFF, B: 0x00, A: 0xFF}
+			}
+		}
 		if hotA > 0 {
 			c := colMenuUpd
 			c.A = uint8(255 * hotA)
@@ -612,8 +632,11 @@ func (ui *uiState) menuDrawRow(gtx layout.Context, row mrow, bi *int, y, rowRigh
 			dst := image.Rect(x, 1, x+row.iconSrc.Dx(), 1+row.iconSrc.Dy())
 			drewIcon = ui.menuIconBtn(gtx, row.icon, row.iconSrc, row.iconTxt, dst)
 		}
+		if row.hot && updPh == 1 {
+			ui.menuSpinner(gtx, image.Pt(10, rh/2), updEl)
+		}
 		if !drewIcon {
-			ui.textAt(gtx, ui.fontMenu, unit.Sp(10), row.label, tx,
+			ui.textAt(gtx, ui.fontMenu, unit.Sp(10), lbl, tx,
 				image.Pt(20+row.indent*16, 2))
 		}
 		if row.kind == 2 {
@@ -685,33 +708,50 @@ func (ui *uiState) startUpdateLists() {
 	go func() {
 		ui.updateAllLists()
 		ui.mu.Lock()
-		ui.updPhase = 3
+		ui.updPhase = 2
 		ui.updT0 = time.Now()
 		ui.mu.Unlock()
 	}()
 }
 
-// updAlpha retorna 0..1 do destaque do item Update lists: sobe em 1s,
-// segura durante o scan e desce em 1s; ao zerar, volta ao estado idle.
-func (ui *uiState) updAlpha() float32 {
+// updState devolve (fase, segundos desde o início da fase) do feedback do
+// item Update lists: 1 = scan em andamento, 2 = "tudo atualizado" (2s de
+// blink verde), 0 = idle.
+func (ui *uiState) updState() (int, float32) {
 	ui.mu.Lock()
 	defer ui.mu.Unlock()
 	if ui.updPhase == 0 {
-		return 0
+		return 0, 0
 	}
 	el := float32(time.Since(ui.updT0).Seconds())
 	if ui.updPhase == 1 {
-		if el > 1 {
-			return 1
-		}
-		return el
+		return 1, el
 	}
-	a := 1 - el
-	if a <= 0 {
+	if el > 2 {
 		ui.updPhase = 0
-		return 0
+		return 0, 0
 	}
-	return a
+	return 2, el
+}
+
+// menuSpinner desenha um spinner de 8 pontos na cor de fonte da skin
+// usado durante o scan do Update lists.
+func (ui *uiState) menuSpinner(gtx layout.Context, c image.Point, el float32) {
+	const n = 8
+	head := int(el*12) % n
+	tc := ui.skinTextColor()
+	for i := 0; i < n; i++ {
+		d := (i - head + n) % n
+		a := 255 - d*28
+		if a < 30 {
+			a = 30
+		}
+		ang := float64(i) * math.Pi / 4
+		x := c.X + int(math.Round(4*math.Cos(ang)))
+		y := c.Y + int(math.Round(4*math.Sin(ang)))
+		fillRect(gtx.Ops, image.Rect(x-1, y-1, x+1, y+1),
+			color.NRGBA{R: tc.R, G: tc.G, B: tc.B, A: uint8(a)})
+	}
 }
 
 // menuScrollDelta aplica um delta de scroll com clamp em [0, maxScroll].
@@ -986,52 +1026,373 @@ func (ui *uiState) storeThumbGrid(gtx layout.Context, area image.Rectangle,
 	}
 }
 
-// textGlyphCache guarda os glifos A-Z do TEXT.png já com o fundo
-// preto tornado transparente (chave = rune maiúsculo).
+// textGlyphCache guarda os glifos do TEXT.png já com o fundo
+// preto tornado transparente (chave = rune sanitizado).
 var textGlyphCache sync.Map // rune -> *image.RGBA
 
-// textGlyph devolve o glifo do atlas TEXT.png (células 5x6 em y0-5,
-// A-Z a partir de x=0). Só pixels verdes ficam opacos.
-func (ui *uiState) textGlyph(ch rune) *image.RGBA {
-	if ch >= 'a' && ch <= 'z' {
-		ch -= 'a' - 'A'
+// textSanitize remove acentos (NFD + tira marcas combinantes + NFC):
+// o atlas TEXT.png só tem letras base — acento viraria célula vazia
+// e deixaria um buraco no texto.
+func textSanitize(s string) string {
+	out, _, err := transform.String(
+		transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC), s)
+	if err != nil {
+		return s
 	}
-	if ch < 'A' || ch > 'Z' {
+	return out
+}
+
+// textCellPos devolve (linha, coluna) do glifo de ch no grid documentado
+// do TEXT.bmp do Winamp: linha 0 = A-Z + " @ espaço; linha 1 = 0-9 +
+// pontuação; linha 2 = Å Ö Ä ? *. Letras são case-folded (um glifo só).
+// (-1,-1) = sem célula (desenhado como avanço em branco).
+func textCellPos(ch rune) (int, int) {
+	switch {
+	case ch >= 'a' && ch <= 'z':
+		return 0, int(ch - 'a')
+	case ch >= 'A' && ch <= 'Z':
+		return 0, int(ch - 'A')
+	case ch >= '0' && ch <= '9':
+		return 1, int(ch - '0')
+	}
+	switch ch {
+	case '"':
+		return 0, 26
+	case '@':
+		return 0, 27
+	case ' ':
+		return 0, 30
+	case '…':
+		return 1, 10
+	case '.':
+		return 1, 11
+	case ':':
+		return 1, 12
+	case '(':
+		return 1, 13
+	case ')':
+		return 1, 14
+	case '-':
+		return 1, 15
+	case '\'':
+		return 1, 16
+	case '!':
+		return 1, 17
+	case '_':
+		return 1, 18
+	case '+':
+		return 1, 19
+	case '\\':
+		return 1, 20
+	case '/':
+		return 1, 21
+	case '[', '<':
+		return 1, 22
+	case ']', '>':
+		return 1, 23
+	case '^':
+		return 1, 24
+	case '&':
+		return 1, 25
+	case '%':
+		return 1, 26
+	case ',':
+		return 1, 27
+	case '=':
+		return 1, 28
+	case '$':
+		return 1, 29
+	case '#':
+		return 1, 30
+	case 'Å', 'å':
+		return 2, 0
+	case 'Ö', 'ö':
+		return 2, 1
+	case 'Ä', 'ä':
+		return 2, 2
+	case '?':
+		return 2, 3
+	case '*':
+		return 2, 4
+	}
+	return -1, -1
+}
+
+// textGlyph devolve o glifo 5x6 do atlas TEXT.png para ch (já sem
+// acento), com as cores originais da skin. nil = sem célula.
+func (ui *uiState) textGlyph(ch rune) *image.RGBA {
+	if rs := []rune(textSanitize(string(ch))); len(rs) > 0 {
+		ch = rs[0]
+	} else {
+		return nil
+	}
+	row, col := textCellPos(ch)
+	if row < 0 {
 		return nil
 	}
 	if v, ok := textGlyphCache.Load(ch); ok {
 		return v.(*image.RGBA)
 	}
-	x0 := int(ch-'A') * 5
-	src := ui.skin.Load().Spr("TEXT", image.Rect(x0, 0, x0+5, 6))
+	src := ui.skin.Load().Spr("TEXT", image.Rect(col*5, row*6, col*5+5, row*6+6))
 	if src == nil {
 		return nil
 	}
+	out := textGlyphOf(src)
+	textGlyphCache.Store(ch, out)
+	return out
+}
+
+// textCellBg devolve a cor mais frequente da célula 5x6 (o fundo).
+func textCellBg(src *image.RGBA) (uint8, uint8, uint8) {
+	type rgb struct{ r, g, b uint8 }
+	freq := map[rgb]int{}
+	for y := 0; y < 6; y++ {
+		for x := 0; x < 5; x++ {
+			p := src.RGBAAt(x, y)
+			freq[rgb{p.R, p.G, p.B}]++
+		}
+	}
+	var bg rgb
+	best := -1
+	for c, n := range freq {
+		if n > best {
+			best, bg = n, c
+		}
+	}
+	return bg.r, bg.g, bg.b
+}
+
+// textGlyphOf devolve o glifo 5x6 com as cores originais do TEXT.bmp:
+// pixels que diferem do fundo da célula mantêm sua cor (inclui o
+// anti-aliasing da skin — ex.: rosa/vermelho em vez de verde fixo).
+func textGlyphOf(src *image.RGBA) *image.RGBA {
+	br, bg, bb := textCellBg(src)
 	out := image.NewRGBA(image.Rect(0, 0, 5, 6))
 	for y := 0; y < 6; y++ {
 		for x := 0; x < 5; x++ {
 			p := src.RGBAAt(x, y)
-			if p.G > 150 && p.R < 100 {
-				out.Set(x, y, color.NRGBA{R: 0x30, G: 0xE0, B: 0x30, A: 0xFF})
+			dr := int(p.R) - int(br)
+			dg := int(p.G) - int(bg)
+			db := int(p.B) - int(bb)
+			if dr*dr+dg*dg+db*db > 48*48 {
+				out.Set(x, y, p)
 			}
 		}
 	}
-	textGlyphCache.Store(ch, out)
 	return out
+}
+
+// textGlyphMaskOf extrai a máscara 5x6 de um glifo: a cor mais frequente
+// da célula é o fundo; todo pixel que difere dela (distância > 48) é
+// traço do glifo. Funciona com TEXT.bmp de qualquer skin (o glifo não
+// é necessariamente verde).
+func textGlyphMaskOf(src *image.RGBA) *image.RGBA {
+	br, bg, bb := textCellBg(src)
+	out := image.NewRGBA(image.Rect(0, 0, 5, 6))
+	for y := 0; y < 6; y++ {
+		for x := 0; x < 5; x++ {
+			p := src.RGBAAt(x, y)
+			dr := int(p.R) - int(br)
+			dg := int(p.G) - int(bg)
+			db := int(p.B) - int(bb)
+			if dr*dr+dg*dg+db*db > 48*48 {
+				out.Set(x, y, color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF})
+			}
+		}
+	}
+	return out
+}
+
+// skinTextColorCache guarda a cor de fonte derivada do TEXT.bmp de cada
+// skin (média dos pixels de glifo — ex.: verde na padrão, rosa na 41).
+var skinTextColorCache sync.Map // *skins.Skin -> color.NRGBA
+
+// skinTextColor devolve a cor de fonte da skin ativa, calculada dos
+// glifos do TEXT.bmp (região 5x6 das 3 primeiras fileiras). Fallback:
+// verde clássico (#00FF00).
+func (ui *uiState) skinTextColor() color.NRGBA {
+	s := ui.skin.Load()
+	if s == nil {
+		return color.NRGBA{R: 0x00, G: 0xFF, B: 0x00, A: 0xFF}
+	}
+	if v, ok := skinTextColorCache.Load(s); ok {
+		return v.(color.NRGBA)
+	}
+	c := skinTextColorOf(s)
+	skinTextColorCache.Store(s, c)
+	return c
+}
+
+func skinTextColorOf(s *skins.Skin) color.NRGBA {
+	fallback := color.NRGBA{R: 0x00, G: 0xFF, B: 0x00, A: 0xFF}
+	img := s.Get("TEXT")
+	if img == nil {
+		return fallback
+	}
+	b := img.Bounds()
+	type rgb struct{ r, g, b uint8 }
+	freq := map[rgb]int{}
+	for cy := 0; cy < 3; cy++ {
+		for cx := 0; cx < 31; cx++ {
+			x0, y0 := b.Min.X+cx*5, b.Min.Y+cy*6
+			if x0+4 >= b.Max.X || y0+5 >= b.Max.Y {
+				continue
+			}
+			br, bg, bb := textCellBgRect(img, x0, y0)
+			for y := y0; y < y0+6; y++ {
+				for x := x0; x < x0+5; x++ {
+					p := img.RGBAAt(x, y)
+					dr := int(p.R) - int(br)
+					dg := int(p.G) - int(bg)
+					db := int(p.B) - int(bb)
+					if dr*dr+dg*dg+db*db > 48*48 {
+						freq[rgb{p.R, p.G, p.B}]++
+					}
+				}
+			}
+		}
+	}
+	var bg rgb
+	best := 0
+	for c, n := range freq {
+		if n > best {
+			best, bg = n, c
+		}
+	}
+	if best == 0 {
+		return fallback
+	}
+	return color.NRGBA{R: bg.r, G: bg.g, B: bg.b, A: 0xFF}
+}
+
+// textCellBgRect é textCellBg para uma célula em (x0,y0) de img.
+func textCellBgRect(img *image.RGBA, x0, y0 int) (uint8, uint8, uint8) {
+	type rgb struct{ r, g, b uint8 }
+	freq := map[rgb]int{}
+	for y := y0; y < y0+6; y++ {
+		for x := x0; x < x0+5; x++ {
+			p := img.RGBAAt(x, y)
+			freq[rgb{p.R, p.G, p.B}]++
+		}
+	}
+	var bg rgb
+	best := -1
+	for c, n := range freq {
+		if n > best {
+			best, bg = n, c
+		}
+	}
+	return bg.r, bg.g, bg.b
+}
+
+// textWidth devolve a largura em px de s renderizado com os glifos do
+// TEXT.png (avanço fixo de 5px por rune, células coladas).
+func textWidth(s string) int {
+	return utf8.RuneCountInString(textSanitize(s)) * 5
+}
+
+// textGlyphs desenha s com os glifos do TEXT.png a partir de x0,y0
+// (avanço de 5px por caractere).
+func (ui *uiState) textGlyphsAt(gtx layout.Context, s string, x0, y0 int) {
+	x := x0
+	for _, r := range textSanitize(s) {
+		if g := ui.textGlyph(r); g != nil {
+			blit(gtx, g, image.Rect(x, y0, x+5, y0+6))
+		}
+		x += 5
+	}
 }
 
 // textGlyphs desenha s centralizado em dst com os glifos do TEXT.png
 // (5px de avanço por caractere).
 func (ui *uiState) textGlyphs(gtx layout.Context, s string, dst image.Rectangle) {
-	w := len(s)*5 - 1
+	w := textWidth(s)
 	x := dst.Min.X + (dst.Dx()-w)/2
 	y := dst.Min.Y + (dst.Dy()-6)/2
-	for _, r := range s {
-		if g := ui.textGlyph(r); g != nil {
-			blit(gtx, g, image.Rect(x, y, x+5, y+6))
+	ui.textGlyphsAt(gtx, s, x, y)
+}
+
+// textMaskCache guarda a máscara 5x6 de cada rune (branco com alfa nos
+// pixels de glifo), extraída dos pixels verdes do TEXT.png.
+var textMaskCache sync.Map // rune -> *image.RGBA
+
+// glyphTintCache guarda o glifo já tingido por cor (chave rune+cor).
+var glyphTintCache sync.Map // glyphTintKey -> *image.RGBA
+
+type glyphTintKey struct {
+	r rune
+	c color.NRGBA
+}
+
+// textGlyphMask devolve a máscara 5x6 do glifo de ch (nil = sem célula).
+func (ui *uiState) textGlyphMask(ch rune) *image.RGBA {
+	if rs := []rune(textSanitize(string(ch))); len(rs) > 0 {
+		ch = rs[0]
+	} else {
+		return nil
+	}
+	row, col := textCellPos(ch)
+	if row < 0 {
+		return nil
+	}
+	if v, ok := textMaskCache.Load(ch); ok {
+		return v.(*image.RGBA)
+	}
+	src := ui.skin.Load().Spr("TEXT", image.Rect(col*5, row*6, col*5+5, row*6+6))
+	if src == nil {
+		return nil
+	}
+	out := textGlyphMaskOf(src)
+	textMaskCache.Store(ch, out)
+	return out
+}
+
+// textGlyphTint devolve o glifo 5x6 de ch tingido na cor c (nil = sem célula).
+func (ui *uiState) textGlyphTint(ch rune, c color.NRGBA) *image.RGBA {
+	if rs := []rune(textSanitize(string(ch))); len(rs) > 0 {
+		ch = rs[0]
+	} else {
+		return nil
+	}
+	k := glyphTintKey{ch, c}
+	if v, ok := glyphTintCache.Load(k); ok {
+		return v.(*image.RGBA)
+	}
+	m := ui.textGlyphMask(ch)
+	if m == nil {
+		return nil
+	}
+	out := image.NewRGBA(image.Rect(0, 0, 5, 6))
+	for y := 0; y < 6; y++ {
+		for x := 0; x < 5; x++ {
+			if m.RGBAAt(x, y).A > 0 {
+				out.Set(x, y, c)
+			}
+		}
+	}
+	glyphTintCache.Store(k, out)
+	return out
+}
+
+// plTextAt desenha s com os glifos 5x6 do TEXT.png na cor c, a partir de
+// pos (mesma convenção de textAt: pos = topo da linha; +3 centraliza o
+// glifo de 6px na linha de ~12px do texto vetorial). Acentos são
+// removidos por textSanitize.
+func (ui *uiState) plTextAt(gtx layout.Context, s string, c color.NRGBA, pos image.Point) {
+	x := pos.X
+	for _, r := range textSanitize(s) {
+		if g := ui.textGlyphTint(r, c); g != nil {
+			blit(gtx, g, image.Rect(x, pos.Y+3, x+5, pos.Y+9))
 		}
 		x += 5
 	}
+}
+
+// plTextCtr desenha s centralizado em dst com os glifos do TEXT.png.
+func (ui *uiState) plTextCtr(gtx layout.Context, s string, dst image.Rectangle, c color.NRGBA) {
+	x := dst.Min.X + (dst.Dx()-textWidth(s))/2
+	y := dst.Min.Y + (dst.Dy()-6)/2
+	ui.plTextAt(gtx, s, c, image.Pt(x, y-3))
 }
 
 // storeFadeAt marca quando cada thumb ficou pronta (fade-in).

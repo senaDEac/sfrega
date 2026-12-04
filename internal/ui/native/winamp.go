@@ -13,7 +13,6 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
-	"gioui.org/widget"
 )
 
 // Coordenadas extraídas da skin base-2.91 (MAIN 275x116).
@@ -137,11 +136,12 @@ func (ui *uiState) shadeBar(gtx layout.Context, r image.Rectangle) {
 
 	// ---- VU spectrum: do fim do eject (+2px) até o volume ----
 	if !ui.ovlFrozen() {
+		fillRect(gtx.Ops, R(149, 1, 36, 16), ui.mainPixel(45, 45))
 		ui.spectrumDraw(gtx, R(149, 1, 36, 16))
 	}
 
-	// ---- fundo da caixa de tempo: cor do pixel MAIN(25,35) = preto ----
-	fillRect(gtx.Ops, R(186, 2, 43, 15), color.NRGBA{R: 0, G: 0, B: 0, A: 0xFF})
+	// ---- fundo da caixa de tempo: pixel (115,45) do MAIN.bmp da skin ----
+	fillRect(gtx.Ops, R(186, 2, 43, 15), ui.mainPixel(115, 45))
 
 	// clique na caixa alterna tempo restante ↔ decorrido
 	// (button sempre chamado p/ o over não travar; ação suprimida c/ lupa)
@@ -176,7 +176,7 @@ func (ui *uiState) shadeBar(gtx layout.Context, r image.Rectangle) {
 		}
 		x := 189 + (38-w)/2 - 5 + 4
 		y := 3
-		green := color.NRGBA{R: 0, G: 0xFF, B: 0, A: 0xFF}
+		tc := ui.skinTextColor()
 		for _, r := range s {
 			gw := 5
 			switch {
@@ -185,10 +185,9 @@ func (ui *uiState) shadeBar(gtx layout.Context, r image.Rectangle) {
 				ui.sprFit(gtx, "NUMBERS", R(int(r-'0')*9, 0, 9, 13),
 					image.Rect(x, y, x+gw, y+13))
 			case r == '-':
-				fillRect(gtx.Ops, image.Rect(x+1, y+6, x+4, y+7), green)
+				ui.plTextAt(gtx, "-", tc, image.Pt(x, y))
 			case r == ':':
-				fillRect(gtx.Ops, image.Rect(x+2, y+3, x+3, y+5), green)
-				fillRect(gtx.Ops, image.Rect(x+2, y+8, x+3, y+10), green)
+				ui.plTextAt(gtx, ":", tc, image.Pt(x, y))
 			}
 			x += gw
 		}
@@ -445,14 +444,8 @@ func (ui *uiState) lcdContent(gtx layout.Context) {
 		ui.marqueeX = 0
 	}
 	cs := clip.Rect(R(111, 24, viewW, 12)).Push(gtx.Ops)
-	off := op.Offset(image.Pt(111+ui.marqueeX, 26)).Push(gtx.Ops)
-	// constraint largo p/ o Label não truncar títulos longos (o clip já corta)
-	gtxW := gtx
-	gtxW.Constraints = layout.Constraints{Max: image.Pt(8192, 8192)}
-	ui.shapeMu.Lock()
-	widget.Label{MaxLines: 1}.Layout(gtxW, ui.shaper, ui.fontMono, unit.Sp(8), title, ui.txtMat(gtx, green))
-	ui.shapeMu.Unlock()
-	off.Pop()
+	// título com glifos 5x6 do TEXT.png (marquee próprio)
+	ui.textGlyphsAt(gtx, title, 111+ui.marqueeX, 27)
 	cs.Pop()
 
 	// indicador play/pause/stop em (26,28)
@@ -468,27 +461,10 @@ func (ui *uiState) lcdContent(gtx layout.Context) {
 	}
 }
 
-// measureText mede a largura real do texto na fonte do marquee,
-// renderizando num ops descartável (não aparece na tela).
+// measureText mede a largura do título no marquee: glifos 5x6 do
+// TEXT.png com avanço fixo de 5px por caractere.
 func (ui *uiState) measureText(gtx layout.Context, txt string) int {
-	ui.shapeMu.Lock()
-	defer ui.shapeMu.Unlock()
-	var mops op.Ops
-	mg := layout.Context{
-		Constraints: layout.Constraints{Max: image.Pt(8192, 8192)},
-		Metric:      gtx.Metric,
-		Now:         gtx.Now,
-		Locale:      gtx.Locale,
-		Values:      gtx.Values,
-		Source:      gtx.Source,
-		Ops:         &mops,
-	}
-	m := op.Record(mg.Ops)
-	paint.ColorOp{Color: color.NRGBA{A: 0xFF}}.Add(mg.Ops)
-	mat := m.Stop()
-	mat.Add(mg.Ops)
-	d := widget.Label{MaxLines: 1}.Layout(mg, ui.shaper, ui.fontMono, unit.Sp(8), txt, mat)
-	return d.Size.X
+	return textWidth(txt)
 }
 
 // txtMat retorna a matriz de material com cor para texto.
@@ -496,6 +472,20 @@ func (ui *uiState) txtMat(gtx layout.Context, c color.NRGBA) op.CallOp {
 	m := op.Record(gtx.Ops)
 	paint.ColorOp{Color: c}.Add(gtx.Ops)
 	return m.Stop()
+}
+
+// mainPixel devolve o pixel (x,y) do bitmap MAIN da skin corrente.
+func (ui *uiState) mainPixel(x, y int) color.NRGBA {
+	if s := ui.skin.Load(); s != nil {
+		if img := s.Get("MAIN"); img != nil {
+			b := img.Bounds()
+			if b.Dx() > x && b.Dy() > y {
+				p := img.RGBAAt(b.Min.X+x, b.Min.Y+y)
+				return color.NRGBA{R: p.R, G: p.G, B: p.B, A: 0xFF}
+			}
+		}
+	}
+	return color.NRGBA{R: 0, G: 0, B: 0, A: 0xFF}
 }
 
 // infoRight desenha indicador stereo/mono (aceso conforme os canais da faixa;
@@ -523,18 +513,24 @@ func (ui *uiState) infoRight(gtx layout.Context) {
 		ui.spr(gtx, "MONOSTER", src, R(187, 41, 29, 12))
 	}
 
-	// valores puros na caixa preta entre o espectro e o indicador
+	// caixas dos valores: fundo = pixel (50,50) do MAIN.bmp da skin
+	// (o MAIN.png das skins traz a área preta embutida no bitmap)
+	boxBg := ui.mainPixel(50, 50)
+	fillRect(gtx.Ops, R(109, 41, 18, 10), boxBg)
+	fillRect(gtx.Ops, R(154, 41, 14, 10), boxBg)
+
+	// valores puros na caixa entre o espectro e o indicador
 	// (acima do volume): bitrate kbps + sample rate kHz
-	green := color.NRGBA{R: 0, G: 0xFF, B: 0, A: 0xFF}
+	fg := ui.skinTextColor()
 	khz := fmt.Sprintf("%.0f", float64(sr)/1000)
 	if kbps := ui.p.BitrateKbps(); kbps > 0 {
 		s := fmt.Sprintf("%d", kbps)
-		ui.textAt(gtx, ui.fontMono, unit.Sp(8), s, green, image.Pt(110, 41))
+		ui.plTextAt(gtx, s, fg, image.Pt(110, 41))
 		// kHz 10px à direita da posição original (após "kbps  ")
 		x := 110 + len(s)*5 + 30
-		ui.textAt(gtx, ui.fontMono, unit.Sp(8), khz, green, image.Pt(x, 41))
+		ui.plTextAt(gtx, khz, fg, image.Pt(x, 41))
 	} else {
-		ui.textAt(gtx, ui.fontMono, unit.Sp(8), khz, green, image.Pt(140, 41))
+		ui.plTextAt(gtx, khz, fg, image.Pt(140, 41))
 	}
 }
 

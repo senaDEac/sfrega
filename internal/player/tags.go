@@ -16,11 +16,21 @@ type tagInfo struct {
 	Album  string
 	Art    []byte `json:"-"` // imagem embutida (só em memória)
 	Cover  string // nome do arquivo de capa em covers/ ("-" = sem arte)
+	MTime  int64  // mtime do arquivo quando a tag foi lida (invalidação)
+	Size   int64  // tamanho do arquivo quando a tag foi lida
 }
 
 // readAudioTag extrai título/artista do arquivo de áudio.
 // Suporta ID3v2 (mp3/aac), ID3v1 e Vorbis comment (flac).
 func readAudioTag(path string) tagInfo {
+	t := readAudioTagFile(path)
+	if fi, err := os.Stat(path); err == nil {
+		t.MTime, t.Size = fi.ModTime().Unix(), fi.Size()
+	}
+	return t
+}
+
+func readAudioTagFile(path string) tagInfo {
 	f, err := os.Open(path)
 	if err != nil {
 		return tagInfo{}
@@ -107,9 +117,20 @@ func textEnc(b []byte) string {
 			u[i] = binary.BigEndian.Uint16(b[i*2:])
 		}
 		return strings.TrimRight(strings.TrimSpace(string(utf16.Decode(u))), "\x00")
-	default: // ISO-8859-1 / UTF-8
+	case 0: // ISO-8859-1: cada byte é um rune (U+0000-U+00FF)
+		return strings.TrimSpace(strings.TrimRight(latin1String(b[1:]), "\x00 "))
+	default: // UTF-8 (encoding 3 do ID3v2.4)
 		return strings.TrimSpace(strings.TrimRight(string(b[1:]), "\x00 "))
 	}
+}
+
+// latin1String converte bytes ISO-8859-1 em string UTF-8 (runas 1:1).
+func latin1String(b []byte) string {
+	rs := make([]rune, len(b))
+	for i, c := range b {
+		rs[i] = rune(c)
+	}
+	return string(rs)
 }
 
 func id3v2(d []byte) tagInfo {
@@ -167,7 +188,7 @@ func id3v1(d []byte) tagInfo {
 		return tagInfo{}
 	}
 	clean := func(b []byte) string {
-		return strings.TrimSpace(strings.TrimRight(string(b), "\x00 "))
+		return strings.TrimSpace(strings.TrimRight(latin1String(b), "\x00 "))
 	}
 	t := tagInfo{
 		Title:  clean(d[len(d)-125 : len(d)-95]),

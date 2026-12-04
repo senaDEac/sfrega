@@ -18,7 +18,6 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
-	"gioui.org/widget"
 )
 
 // ovlFlagPath é o arquivo-sinal lido pelo OverlayService (Java): fica no
@@ -475,13 +474,8 @@ func (ui *uiState) ovlLcd(gtx layout.Context) {
 		ui.ovlMarqueeX = 0
 	}
 	cs := clip.Rect(R(111, 24, viewW, 12)).Push(gtx.Ops)
-	off := op.Offset(image.Pt(111+ui.ovlMarqueeX, 26)).Push(gtx.Ops)
-	gtxW := gtx
-	gtxW.Constraints = layout.Constraints{Max: image.Pt(8192, 8192)}
-	ui.shapeMu.Lock()
-	widget.Label{MaxLines: 1}.Layout(gtxW, ui.shaper, ui.fontMono, unit.Sp(8), title, ui.txtMat(gtx, green))
-	ui.shapeMu.Unlock()
-	off.Pop()
+	// título com glifos 5x6 do TEXT.png (marquee próprio do overlay)
+	ui.textGlyphsAt(gtx, title, 111+ui.ovlMarqueeX, 27)
 	cs.Pop()
 
 	// indicador play/pause/stop em (26,28)

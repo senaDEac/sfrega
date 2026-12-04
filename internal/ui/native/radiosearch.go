@@ -266,7 +266,7 @@ func (pl *plw) plRadioSearch(gtx layout.Context, listR image.Rectangle) {
 	off.Pop()
 	ic.Pop()
 	if pl.radioEd.Len() == 0 {
-		ui.textAt(gtx, ui.fontUI, unit.Sp(9), "digite o nome da rádio e pressione Enter",
+		ui.plTextAt(gtx, "digite o nome da rádio e pressione Enter",
 			color.NRGBA{R: 0x60, G: 0x60, B: 0x68, A: 0xFF}, image.Pt(inR.Min.X+7, inR.Min.Y+7))
 	}
 
@@ -276,11 +276,11 @@ func (pl *plw) plRadioSearch(gtx layout.Context, listR image.Rectangle) {
 	pageTop := resTop + 22
 	areaH := listR.Max.Y - pageTop
 	if pl.radioSearching {
-		ui.textAt(gtx, ui.fontUI, unit.Sp(9), "buscando estações…",
+		ui.plTextAt(gtx, "buscando estações…",
 			colRadioDim, image.Pt(listR.Min.X+4, pageTop+2))
 	}
 	if pl.radioSrchStat != "" {
-		ui.textAt(gtx, ui.fontUI, unit.Sp(9), pl.radioSrchStat,
+		ui.plTextAt(gtx, pl.radioSrchStat,
 			colRadioDim, image.Pt(listR.Min.X+4, pageTop+2))
 	}
 
@@ -310,7 +310,7 @@ func (pl *plw) plRadioSearch(gtx layout.Context, listR image.Rectangle) {
 			if enabled {
 				fg = colRadioTxt
 			}
-			ui.textAt(gtx, ui.fontUI, unit.Sp(10), label, fg,
+			ui.plTextAt(gtx, label, fg,
 				image.Pt(r.Min.X+r.Dx()/2-4, r.Min.Y+4))
 			if !enabled || pl.radioPop != nil {
 				return
@@ -334,7 +334,7 @@ func (pl *plw) plRadioSearch(gtx layout.Context, listR image.Rectangle) {
 			pl.radioPage++
 			pl.radioScroll = 0
 		})
-		ui.textAt(gtx, ui.fontUI, unit.Sp(9),
+		ui.plTextAt(gtx,
 			fmt.Sprintf("%d/%d", pl.radioPage+1, pages), colRadioDim,
 			image.Pt(prevR.Max.X+4, navR.Min.Y+4))
 	}
@@ -355,7 +355,7 @@ func (pl *plw) plRadioSearch(gtx layout.Context, listR image.Rectangle) {
 		pl.radioScroll = 0
 	}
 	if len(all) == 0 && !pl.radioSearching && pl.radioSrchStat == "" {
-		ui.textAt(gtx, ui.fontUI, unit.Sp(9), "nenhum resultado — digite e pressione Enter para buscar",
+		ui.plTextAt(gtx, "nenhum resultado — digite e pressione Enter para buscar",
 			colRadioDim, image.Pt(listR.Min.X+4, pageTop+2))
 	}
 
@@ -383,7 +383,7 @@ func (pl *plw) plRadioSearch(gtx layout.Context, listR image.Rectangle) {
 
 		// nome + info clipados à direita do ícone
 		nc := clip.Rect(image.Rect(line.Min.X+42, ry+2, line.Max.X-10, ry+radioSrchRowH-2)).Push(gtx.Ops)
-		ui.textAt(gtx, ui.fontUI, unit.Sp(10), r.Title, colRadioTxt,
+		ui.plTextAt(gtx, r.Title, colRadioTxt,
 			image.Pt(line.Min.X+42, ry+6))
 		info := r.Subtitle
 		if r.Desc != "" {
@@ -394,7 +394,7 @@ func (pl *plw) plRadioSearch(gtx layout.Context, listR image.Rectangle) {
 			}
 		}
 		if info != "" {
-			ui.textAt(gtx, ui.fontUI, unit.Sp(8), info, colRadioDim,
+			ui.plTextAt(gtx, info, colRadioDim,
 				image.Pt(line.Min.X+42, ry+24))
 		}
 		nc.Pop()

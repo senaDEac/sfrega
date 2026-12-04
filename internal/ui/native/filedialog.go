@@ -2,6 +2,7 @@ package native
 
 import (
 	"io/fs"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -50,15 +51,17 @@ var audioExts = map[string]bool{
 }
 
 // pickAudioDir abre o diálogo nativo de seleção de pasta e retorna o
-// caminho escolhido ("" se cancelado).
+// caminho escolhido ("" se cancelado). O último diretório escolhido fica
+// persistido e vira o diretório inicial da próxima abertura.
 func pickAudioDir() string {
+	start := loadLastDir()
 	var out []byte
 	var err error
 	switch runtime.GOOS {
 	case "linux":
-		out, err = pickDirLinux()
+		out, err = pickDirLinux(start)
 	case "windows":
-		out, err = pickDirWindows()
+		out, err = pickDirWindows(start)
 	case "darwin":
 		out, err = pickDirDarwin()
 	default:
@@ -67,22 +70,51 @@ func pickAudioDir() string {
 	if err != nil {
 		return ""
 	}
-	return strings.TrimSpace(string(out))
+	dir := strings.TrimSpace(string(out))
+	if dir != "" {
+		saveLastDir(dir)
+	}
+	return dir
 }
 
-func pickDirLinux() ([]byte, error) {
+// lastDirPath é o arquivo que guarda o último diretório do "add dir".
+func lastDirPath() string { return configPath("lastdir.txt") }
+
+func loadLastDir() string {
+	b, err := os.ReadFile(lastDirPath())
+	if err != nil {
+		return ""
+	}
+	d := strings.TrimSpace(string(b))
+	if st, err := os.Stat(d); err != nil || !st.IsDir() {
+		return ""
+	}
+	return d
+}
+
+func saveLastDir(dir string) {
+	p := lastDirPath()
+	_ = os.MkdirAll(filepath.Dir(p), 0o755)
+	_ = os.WriteFile(p, []byte(dir+"\n"), 0o644)
+}
+
+func pickDirLinux(start string) ([]byte, error) {
+	if start == "" {
+		start = "."
+	}
 	if _, err := exec.LookPath("kdialog"); err == nil {
-		return exec.Command("kdialog", "--getexistingdirectory", ".").Output()
+		return exec.Command("kdialog", "--getexistingdirectory", start).Output()
 	}
 	if _, err := exec.LookPath("zenity"); err == nil {
-		return exec.Command("zenity", "--file-selection", "--directory").Output()
+		return exec.Command("zenity", "--file-selection", "--directory", start).Output()
 	}
 	return nil, exec.ErrNotFound
 }
 
-func pickDirWindows() ([]byte, error) {
+func pickDirWindows(start string) ([]byte, error) {
 	ps := `Add-Type -AssemblyName System.Windows.Forms;` +
 		`$d=New-Object System.Windows.Forms.FolderBrowserDialog;` +
+		`$d.SelectedPath='` + strings.ReplaceAll(start, "'", "''") + `';` +
 		`if($d.ShowDialog() -eq 'OK'){$d.SelectedPath}`
 	return exec.Command("powershell", "-NoProfile", "-Command", ps).Output()
 }

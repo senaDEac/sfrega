@@ -606,6 +606,29 @@ func (pl *plw) addTracks(files []string) {
 	if len(files) == 0 {
 		return
 	}
+	// dedup por nome de arquivo: a mesma música em outra pasta/raiz
+	// (ex.: /mnt/usuarios/Music e ~/Músicas) não entra de novo.
+	exist := pl.tracks
+	if pl.ui.activePL == pl {
+		exist = pl.ui.p.Tracks()
+	}
+	haveName := make(map[string]bool, len(exist)+len(files))
+	for _, t := range exist {
+		haveName[strings.ToLower(filepath.Base(t))] = true
+	}
+	var fresh []string
+	for _, f := range files {
+		b := strings.ToLower(filepath.Base(f))
+		if haveName[b] {
+			continue
+		}
+		haveName[b] = true
+		fresh = append(fresh, f)
+	}
+	files = fresh
+	if len(files) == 0 {
+		return
+	}
 	if pl.ui.activePL == pl {
 		pl.ui.p.AddTracks(files)
 		pl.tracks = pl.ui.p.Tracks()
@@ -753,6 +776,13 @@ func (pl *plw) updateFromDirs() {
 	}
 	if len(files) > 0 {
 		pl.addTracks(files)
+	}
+	var idx []string
+	if pl.ui.activePL == pl {
+		idx = pl.tracks
+	}
+	if n := pl.ui.p.RefreshTracks(files, idx); n > 0 {
+		pl.dirty = true // tags mudaram: rebuildMeta relê o cache
 	}
 }
 

@@ -434,7 +434,7 @@ func (pl *plw) plRadioPop(gtx layout.Context, winW, winH int) {
 		if !enabled {
 			fg = colRadioDim
 		}
-		ui.textAt(gtx, ui.fontUI, unit.Sp(9), label, fg, image.Pt(r.Min.X+6, r.Min.Y+5))
+		ui.plTextAt(gtx, label, fg, image.Pt(r.Min.X+6, r.Min.Y+5))
 		if !enabled {
 			return
 		}
@@ -458,7 +458,7 @@ func (pl *plw) plRadioPop(gtx layout.Context, winW, winH int) {
 	if pop.mode == 0 {
 		// cabeçalho: nome da estação (clipado)
 		nc := clip.Rect(image.Rect(menuR.Min.X+6, rowY, menuR.Max.X-6, rowY+radioPopRow)).Push(gtx.Ops)
-		ui.textAt(gtx, ui.fontBold, unit.Sp(9), pop.pick.Name, colRadioTxt,
+		ui.plTextAt(gtx, pop.pick.Name, colRadioTxt,
 			image.Pt(menuR.Min.X+6, rowY+5))
 		nc.Pop()
 		rowY += radioPopRow
@@ -474,7 +474,7 @@ func (pl *plw) plRadioPop(gtx layout.Context, winW, winH int) {
 			bevel(gtx, r, color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0x30},
 				color.NRGBA{R: 0x00, G: 0x00, B: 0x00, A: 0x50})
 			tw := len(label) * 5 // estimativa p/ centralizar (Sp9)
-			ui.textAt(gtx, ui.fontUI, unit.Sp(9), label, white,
+			ui.plTextAt(gtx, label, white,
 				image.Pt(r.Min.X+r.Dx()/2-tw/2, r.Min.Y+5))
 			b := &pop.btns[btnIdx]
 			btnIdx++
@@ -488,7 +488,7 @@ func (pl *plw) plRadioPop(gtx layout.Context, winW, winH int) {
 			}
 		}
 		if inCatalog {
-			ui.textAt(gtx, ui.fontUI, unit.Sp(9), "já adicionada", colRadioDim,
+			ui.plTextAt(gtx, "já adicionada", colRadioDim,
 				image.Pt(addR.Min.X+6, addR.Min.Y+5))
 			rmR := image.Rect(addR.Max.X-64, addR.Min.Y, addR.Max.X, addR.Max.Y)
 			popBtn(rmR, "Remover", color.NRGBA{R: 0xB0, G: 0x22, B: 0x22, A: 0xFF},
@@ -522,7 +522,7 @@ func (pl *plw) plRadioPop(gtx layout.Context, winW, winH int) {
 		})
 	} else {
 		// modo nome da nova playlist
-		ui.textAt(gtx, ui.fontUI, unit.Sp(9), "nome da playlist:", colRadioDim,
+		ui.plTextAt(gtx, "nome da playlist:", colRadioDim,
 			image.Pt(menuR.Min.X+6, rowY+5))
 		rowY += radioPopRow
 
@@ -1084,7 +1084,7 @@ func (pl *plw) plRadioGroupPanel(gtx layout.Context, winW, botY int) int {
 			} else {
 				fillRect(gtx.Ops, ir, colRadioPh)
 				if e.Name != "" {
-					ui.textAt(gtx, ui.fontBold, unit.Sp(14),
+					ui.plTextAt(gtx,
 						strings.ToUpper(e.Name[:1]), colRadioTxt,
 						image.Pt(ir.Min.X+13, ir.Min.Y+13))
 				}
@@ -1314,21 +1314,21 @@ func (pl *plw) plRadioGroupPanel(gtx layout.Context, winW, botY int) int {
 				} else {
 					fillRect(gtx.Ops, ir, colRadioPh)
 				}
-				ui.textAt(gtx, ui.fontUI, unit.Sp(10), rw.e.Name, colRadioTxt,
+				ui.plTextAt(gtx, rw.e.Name, colRadioTxt,
 					image.Pt(rowR.Min.X+62, ry+16))
 			} else {
 				exp := pl.plGenreExpand == rw.group
 				marker := "▸"
-				ac := colPLText
+				ac := ui.skinTextColor()
 				if exp {
 					marker = "▾"
 					ac = colPLSelText
 				}
-				ui.textAt(gtx, ui.fontUI, unit.Sp(10), marker, ac, image.Pt(rowR.Min.X+4, ry+7))
-				ui.textAt(gtx, ui.fontBold, unit.Sp(10), rw.group, ac, image.Pt(rowR.Min.X+20, ry+7))
+				ui.plTextAt(gtx, marker, ac, image.Pt(rowR.Min.X+4, ry+7))
+				ui.plTextAt(gtx, rw.group, ac, image.Pt(rowR.Min.X+20, ry+7))
 				n := len(pls[rw.group])
 				cnt := fmt.Sprintf("%d", n)
-				ui.textAt(gtx, ui.fontUI, unit.Sp(9), cnt, colPLFile, image.Pt(rowR.Min.X+20+len(rw.group)*7+8, ry+8))
+				ui.plTextAt(gtx, cnt, ui.skinTextColor(), image.Pt(rowR.Min.X+20+len(rw.group)*7+8, ry+8))
 			}
 		}
 		ry += rh

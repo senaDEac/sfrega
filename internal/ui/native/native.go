@@ -195,8 +195,8 @@ type uiState struct {
 	ovlSpecPeaks    [spectrum.Bands]float32
 	ovlSpecCap      [spectrum.Bands]float32
 	ovlLupa         lupa
-	ovlTimeRemain   atomic.Bool   // toque alterna decorrido ↔ restante
-	ovlFlashAt      atomic.Int64  // unix-nanos do último toggle do overlay (borda vermelha)
+	ovlTimeRemain   atomic.Bool  // toque alterna decorrido ↔ restante
+	ovlFlashAt      atomic.Int64 // unix-nanos do último toggle do overlay (borda vermelha)
 
 	// widgets EQ
 	eqSliders                       [10]fader
@@ -258,7 +258,7 @@ type uiState struct {
 	menuVelT      time.Time // timestamp da última amostra de velocidade
 	menuFlingV    float32   // velocidade de inércia após soltar (px/s)
 	menuFlingT    time.Time // último frame do fling
-	updPhase      int       // 0=idle, 1=update lists ativo, 3=fade-out
+	updPhase      int       // 0=idle, 1=update lists ativo, 2=tudo atualizado
 	updT0         time.Time
 	confirmBtns   [2]uibtn
 	ontopDone     map[string]bool
@@ -752,14 +752,17 @@ func (ui *uiState) applySkin(code string) {
 		return
 	}
 	ui.skin.Store(s)
-	fitCache.Range(func(k, _ any) bool {
-		fitCache.Delete(k)
-		return true
-	})
-	glyphCache.Range(func(k, _ any) bool {
-		glyphCache.Delete(k)
-		return true
-	})
+	// todos os caches derivados de pixels da skin precisam ser limpos,
+	// senão glifos/recortes da skin antiga continuam na tela
+	for _, c := range []*sync.Map{
+		&fitCache, &glyphCache, &flipGlyphCache,
+		&textGlyphCache, &textMaskCache, &glyphTintCache, &skinTextColorCache,
+	} {
+		c.Range(func(k, _ any) bool {
+			c.Delete(k)
+			return true
+		})
+	}
 	ui.mu.Lock()
 	var plWins []*app.Window
 	for _, pl := range []*plw{ui.plMain, ui.plRadio, ui.plVideo} {

@@ -116,6 +116,8 @@ func (pl *plw) plWheel(gtx layout.Context, r image.Rectangle) {
 		}
 		if pl.key == "rd" && (pl.showRadios || pl.radioSearch) {
 			pl.radioScrollAcc += e.Scroll.Y * wheelMul
+		} else if pl.key == "pl" {
+			pl.plList.ScrollBy(-e.Scroll.Y * wheelMul / plRowH)
 		} else {
 			pl.plList.ScrollBy(e.Scroll.Y * wheelMul / plRowH)
 		}
@@ -141,7 +143,11 @@ func (pl *plw) plArtistWheel(gtx layout.Context, r image.Rectangle) {
 		if !ok {
 			continue
 		}
-		pl.plArtistScrollAcc += e.Scroll.Y * wheelMul
+		if pl.key == "pl" {
+			pl.plArtistScrollAcc -= e.Scroll.Y * wheelMul
+		} else {
+			pl.plArtistScrollAcc += e.Scroll.Y * wheelMul
+		}
 	}
 }
 
@@ -164,18 +170,20 @@ func (pl *plw) plFolderWheel(gtx layout.Context, r image.Rectangle) {
 		if !ok {
 			continue
 		}
-		pl.plFolderScrollAcc += e.Scroll.Y * wheelMul
+		if pl.key == "pl" {
+			pl.plFolderScrollAcc -= e.Scroll.Y * wheelMul
+		} else {
+			pl.plFolderScrollAcc += e.Scroll.Y * wheelMul
+		}
 	}
 }
 
 // Cores do PLEDIT.TXT da skin base-2.91.
 var (
 	colPLBg      = color.NRGBA{R: 0x00, G: 0x00, B: 0x00, A: 0xFF}
-	colPLText    = color.NRGBA{R: 0x00, G: 0xFF, B: 0x00, A: 0xFF} // Normal=#00FF00
 	colPLCur     = color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF} // Current=#FFFFFF
 	colPLSelBg   = color.NRGBA{R: 0x00, G: 0x00, B: 0xC6, A: 0xFF} // SelectedBG=#0000C6
 	colPLSelText = color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
-	colPLFile    = color.NRGBA{R: 0x40, G: 0xD0, B: 0x40, A: 0xFF} // fallback sem metadados
 	colPLCurBg   = color.NRGBA{R: 0x00, G: 0x00, B: 0x8C, A: 0xFF} // fundo azul da faixa tocando
 )
 
@@ -196,6 +204,13 @@ type plMenuItem struct {
 	fn     func()
 }
 
+// songsOn informa se o painel MÚSICAS está ativo: nenhum painel de
+// gênero/artista/pasta/álbum aberto (só na janela Playlist).
+func (pl *plw) songsOn() bool {
+	return pl.key == "pl" && !pl.plGenreOpen && !pl.plArtistOpen &&
+		!pl.plFolderOpen && !pl.plAlbumOpen
+}
+
 // layoutPL desenha a janela da playlist com sprites PLEDIT.
 func (pl *plw) layoutPL(gtx layout.Context) {
 	if pl.dirty {
@@ -210,6 +225,14 @@ func (pl *plw) layoutPL(gtx layout.Context) {
 	if androidUI() {
 		botY -= 15 // Android: sobe o rodapé inteiro p/ fora da nav bar
 	}
+
+	// fundo do fundo: preenche a janela inteira — sem isso os pixels
+	// transparentes dos sprites PLEDIT mostram o preto da janela
+	winBg := pl.plBgColor()
+	if pl.songsOn() {
+		winBg = pl.plMusBgColor()
+	}
+	fillRect(gtx.Ops, image.Rect(0, 0, winW, winH), winBg)
 
 	pl.shadePL.arm(shadePx(pl.plScale, 18))
 	if pl.shadePL.on {
@@ -258,8 +281,8 @@ func (pl *plw) plShadeBar(gtx layout.Context, winW int, R func(int, int, int, in
 	if pl.key == "pl" {
 		pl.ui.sprFit(gtx, "PLEDIT", image.Rect(75, 0, 123, 16), R(20, 1, 48, 16))
 	} else {
-		pl.ui.textAt(gtx, pl.ui.fontUI, unit.Sp(9), pl.name,
-			color.NRGBA{R: 0x00, G: 0xFF, B: 0x00, A: 0xFF}, image.Pt(22, 4))
+		pl.ui.plTextAt(gtx, pl.name,
+			pl.ui.skinTextColor(), image.Pt(22, 4))
 	}
 
 	// área de move exclui a zona de resize (winW-60..winW-33).
@@ -294,7 +317,7 @@ func (pl *plw) plShadeBar(gtx layout.Context, winW int, R func(int, int, int, in
 		}
 		if idx := pl.curIdx(); idx >= 0 {
 			if name, _ := pl.meta.TrackTitle(idx); name != "" {
-				green := color.NRGBA{R: 0x00, G: 0xE2, B: 0x00, A: 0xFF}
+				tc := pl.ui.skinTextColor()
 				tx := bx0 + 7
 				// capa do mp3 à esquerda do nome quando há espaço
 				if bx1 > bx0+38 {
@@ -304,7 +327,7 @@ func (pl *plw) plShadeBar(gtx layout.Context, winW int, R func(int, int, int, in
 					tx = bx0 + 21
 				}
 				cs := clip.Rect(image.Rect(tx-1, by, bx1-11, by+bh)).Push(gtx.Ops)
-				pl.ui.textAt(gtx, pl.ui.fontMenu, unit.Sp(9), name, green, image.Pt(tx, by+2))
+				pl.ui.plTextAt(gtx, name, tc, image.Pt(tx, by+2))
 				cs.Pop()
 			}
 		}
@@ -473,7 +496,7 @@ func (pl *plw) plShadeBar(gtx layout.Context, winW int, R func(int, int, int, in
 					} else {
 						fillRect(gtx.Ops, ir, colRadioPh)
 						if favs[i].Name != "" {
-							pl.ui.textAt(gtx, pl.ui.fontBold, unit.Sp(10),
+							pl.ui.plTextAt(gtx,
 								strings.ToUpper(favs[i].Name[:1]), colRadioTxt,
 								image.Pt(ir.Min.X+5, ir.Min.Y+4))
 						}
@@ -683,37 +706,60 @@ func (pl *plw) plTopBar(gtx layout.Context, winW int, R func(int, int, int, int)
 	}
 }
 
-// plBgColor retorna a cor de fundo da área da lista: o pixel (185,15) do
-// bitmap PLEDIT da skin; fallback para o preto original.
-func (pl *plw) plBgColor() color.NRGBA {
-	if img := pl.ui.skin.Load().Get("PLEDIT"); img != nil {
-		b := img.Bounds()
-		if b.Dx() > 185 && b.Dy() > 15 {
-			p := img.RGBAAt(b.Min.X+185, b.Min.Y+15)
-			return color.NRGBA{R: p.R, G: p.G, B: p.B, A: 0xFF}
+// pleditColor devolve a cor da chave do PLEDIT.TXT da skin ativa
+// (NormalBG, SelectedBG, Current...); fallback quando a skin não define.
+func (ui *uiState) pleditColor(key string, fallback color.NRGBA) color.NRGBA {
+	if s := ui.skin.Load(); s != nil {
+		if c, ok := s.PLEditColor(key); ok {
+			return c
 		}
 	}
-	return colPLBg
+	return fallback
 }
 
-// plListBgColor retorna a cor de fundo real da área das músicas: o pixel
-// (185,85) do bitmap PLEDIT da skin; fallback para plBgColor.
-func (pl *plw) plListBgColor() color.NRGBA {
-	if img := pl.ui.skin.Load().Get("PLEDIT"); img != nil {
-		b := img.Bounds()
-		if b.Dx() > 185 && b.Dy() > 85 {
-			p := img.RGBAAt(b.Min.X+185, b.Min.Y+85)
-			return color.NRGBA{R: p.R, G: p.G, B: p.B, A: 0xFF}
-		}
+// plBgPixel devolve o pixel (x,y) do bitmap PLEDIT da skin como cor.
+func (pl *plw) plBgPixel(x, y int) (color.NRGBA, bool) {
+	s := pl.ui.skin.Load()
+	if s == nil {
+		return color.NRGBA{}, false
 	}
-	return pl.plBgColor()
+	img := s.Get("PLEDIT")
+	if img == nil {
+		return color.NRGBA{}, false
+	}
+	b := img.Bounds()
+	if b.Dx() <= x || b.Dy() <= y {
+		return color.NRGBA{}, false
+	}
+	p := img.RGBAAt(b.Min.X+x, b.Min.Y+y)
+	return color.NRGBA{R: p.R, G: p.G, B: p.B, A: 0xFF}, true
 }
+
+// plBgColor retorna a cor de fundo da área da lista: NormalBG do
+// PLEDIT.TXT da skin; fallback pixel (185,15) do PLEDIT e preto.
+func (pl *plw) plBgColor() color.NRGBA {
+	fb := colPLBg
+	if c, ok := pl.plBgPixel(185, 15); ok {
+		fb = c
+	}
+	return pl.ui.pleditColor("NormalBG", fb)
+}
+
+// plListBgColor retorna a cor de fundo da lista de músicas.
+func (pl *plw) plListBgColor() color.NRGBA { return pl.plBgColor() }
+
+// plMusBgColor retorna a cor de fundo da janela com o painel MÚSICAS ativo.
+func (pl *plw) plMusBgColor() color.NRGBA { return pl.plBgColor() }
 
 // plMiddle desenha a área da lista com tiles laterais.
 func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []string) {
 	R := func(x, y, w, h int) image.Rectangle { return image.Rect(x, y, x+w, y+h) }
 	midH := botY - plTopH
+	songsOn := pl.songsOn()
 	plBg := pl.plBgColor()
+	if songsOn {
+		plBg = pl.plMusBgColor()
+	}
 
 	// tiles laterais esticados
 	pl.ui.spr(gtx, "PLEDIT", R(0, 42, 12, 29), R(0, plTopH, 12, midH))
@@ -736,10 +782,14 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 	}
 	dark := color.NRGBA{R: 0x10, G: 0x10, B: 0x18, A: 0xFF}
 	genGreen := color.NRGBA{R: 0x80, G: 0x00, B: 0x20, A: 0xFF} // bordeaux
-	// janela Radio não tem pastas/artistas/álbuns: esconde esses botões
+	// janela Radio não tem pastas/artistas/álbuns: esconde esses botões;
+	// na Playlist o LIST some — MÚSICAS já fecha todos os painéis
 	hidden := map[int]bool{}
 	if pl.key == "rd" {
 		hidden[2], hidden[3], hidden[4] = true, true, true
+	}
+	if pl.key == "pl" {
+		hidden[5] = true
 	}
 	vi := 0
 	for i, gb := range gbtns {
@@ -749,8 +799,9 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 		bx := 14 + vi*47
 		vi++
 		dst := R(bx, plTopH+3, 45, 11)
-		// fundo branco; o sprite GENEX da skin fica por cima
-		fillRect(gtx.Ops, dst, color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF})
+		// fundo branco; o sprite GENEX da skin fica por cima.
+		btnBg := color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
+		fillRect(gtx.Ops, dst, btnBg)
 		if pl.ui.spriteBtn(gtx, gb, "GENEX", dst,
 			R(0, 0, 48, 16), R(0, 16, 48, 15)) {
 			if i == 0 { // GENRE: abre/fecha a lista de gêneros
@@ -826,9 +877,10 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 			fillRect(gtx.Ops, dst, color.NRGBA{R: 0xC0, G: 0x10, B: 0x10, A: 0x70})
 		}
 		lc := dark
-		sel := pl.plGenSel == i || radiosOn || (i == 0 && pl.plGenreOpen) || (i == 2 && pl.plArtistOpen) || (i == 3 && pl.plFolderOpen) || (i == 4 && pl.plAlbumOpen)
+		musOn := i == 1 && songsOn
+		sel := pl.plGenSel == i || radiosOn || musOn || (i == 0 && pl.plGenreOpen) || (i == 2 && pl.plArtistOpen) || (i == 3 && pl.plFolderOpen) || (i == 4 && pl.plAlbumOpen)
 		if sel {
-			pl.ui.btnTextB(gtx, labels[i], dst, genGreen)
+			pl.ui.plTextCtr(gtx, labels[i], dst, genGreen)
 			// borda no botão selecionado (vermelha no RADIOS ativo)
 			bc := genGreen
 			if radiosOn {
@@ -841,7 +893,7 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 			fillRect(gtx.Ops, image.Rect(bx0, by0, bx0+2, by1), bc)
 			fillRect(gtx.Ops, image.Rect(bx1-2, by0, bx1, by1), bc)
 		} else {
-			pl.ui.btnText(gtx, labels[i], dst, lc)
+			pl.ui.plTextCtr(gtx, labels[i], dst, lc)
 		}
 	}
 
@@ -899,7 +951,7 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 			pl.plGenreScroll = 0
 		}
 		panel := image.Rect(12, areaTop, winW-23, areaTop+gH)
-		fillRect(gtx.Ops, panel, pl.plListBgColor())
+		fillRect(gtx.Ops, panel, pl.plMusBgColor())
 		cs := clip.Rect(panel).Push(gtx.Ops)
 		// scroll via deslocamento de ry (sem op.Offset: quebrava a área de eventos)
 		ry := areaTop - int(pl.plGenreScroll)
@@ -929,22 +981,22 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 				}
 				if curGen != "" && g == curGen {
 					// borda verde no gênero da faixa tocando
-					fillRect(gtx.Ops, image.Rect(rowR.Min.X, rowR.Min.Y, rowR.Max.X, rowR.Min.Y+1), colPLText)
-					fillRect(gtx.Ops, image.Rect(rowR.Min.X, rowR.Max.Y-1, rowR.Max.X, rowR.Max.Y), colPLText)
-					fillRect(gtx.Ops, image.Rect(rowR.Min.X, rowR.Min.Y, rowR.Min.X+1, rowR.Max.Y), colPLText)
-					fillRect(gtx.Ops, image.Rect(rowR.Max.X-1, rowR.Min.Y, rowR.Max.X, rowR.Max.Y), colPLText)
+					fillRect(gtx.Ops, image.Rect(rowR.Min.X, rowR.Min.Y, rowR.Max.X, rowR.Min.Y+1), pl.ui.skinTextColor())
+					fillRect(gtx.Ops, image.Rect(rowR.Min.X, rowR.Max.Y-1, rowR.Max.X, rowR.Max.Y), pl.ui.skinTextColor())
+					fillRect(gtx.Ops, image.Rect(rowR.Min.X, rowR.Min.Y, rowR.Min.X+1, rowR.Max.Y), pl.ui.skinTextColor())
+					fillRect(gtx.Ops, image.Rect(rowR.Max.X-1, rowR.Min.Y, rowR.Max.X, rowR.Max.Y), pl.ui.skinTextColor())
 				}
-				ac := colPLText
+				ac := pl.ui.skinTextColor()
 				if exp {
 					ac = colPLSelText
 				}
 				if img := pl.meta.GenreCover(g); img != nil {
 					blit(gtx, img, image.Rect(15, ry+1, 55, ry+41))
 				}
-				pl.ui.textAt(gtx, pl.ui.fontUI, unit.Sp(9), g, ac, image.Pt(59, ry+9))
+				pl.ui.plTextAt(gtx, g, ac, image.Pt(59, ry+9))
 				if n := pl.meta.GenreTrackCount(g); n > 0 {
 					cnt := fmt.Sprintf(language.T("pl.artist.tracks"), n)
-					pl.ui.textAt(gtx, pl.ui.fontUI, unit.Sp(9), cnt, colPLFile, image.Pt(59, ry+25))
+					pl.ui.plTextAt(gtx, cnt, pl.ui.skinTextColor(), image.Pt(59, ry+25))
 				}
 				pl.plGenreBtns[gi].scrollFn = func(dy float32) { pl.plGenreScrollAcc += dy }
 				b := &pl.plGenreBtns[gi]
@@ -1062,7 +1114,7 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 			pl.plArtistScroll = 0
 		}
 		panel := image.Rect(12, areaTop, winW-23, areaTop+artistH)
-		fillRect(gtx.Ops, panel, pl.plListBgColor())
+		fillRect(gtx.Ops, panel, pl.plMusBgColor())
 		cs := clip.Rect(panel).Push(gtx.Ops)
 		// scroll via deslocamento de ry (sem op.Offset: quebrava a área de eventos)
 		ry := areaTop - int(pl.plArtistScroll)
@@ -1092,22 +1144,22 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 				}
 				if curArt != "" && a == curArt {
 					// borda verde no artista da faixa tocando
-					fillRect(gtx.Ops, image.Rect(rowR.Min.X, rowR.Min.Y, rowR.Max.X, rowR.Min.Y+1), colPLText)
-					fillRect(gtx.Ops, image.Rect(rowR.Min.X, rowR.Max.Y-1, rowR.Max.X, rowR.Max.Y), colPLText)
-					fillRect(gtx.Ops, image.Rect(rowR.Min.X, rowR.Min.Y, rowR.Min.X+1, rowR.Max.Y), colPLText)
-					fillRect(gtx.Ops, image.Rect(rowR.Max.X-1, rowR.Min.Y, rowR.Max.X, rowR.Max.Y), colPLText)
+					fillRect(gtx.Ops, image.Rect(rowR.Min.X, rowR.Min.Y, rowR.Max.X, rowR.Min.Y+1), pl.ui.skinTextColor())
+					fillRect(gtx.Ops, image.Rect(rowR.Min.X, rowR.Max.Y-1, rowR.Max.X, rowR.Max.Y), pl.ui.skinTextColor())
+					fillRect(gtx.Ops, image.Rect(rowR.Min.X, rowR.Min.Y, rowR.Min.X+1, rowR.Max.Y), pl.ui.skinTextColor())
+					fillRect(gtx.Ops, image.Rect(rowR.Max.X-1, rowR.Min.Y, rowR.Max.X, rowR.Max.Y), pl.ui.skinTextColor())
 				}
-				ac := colPLText
+				ac := pl.ui.skinTextColor()
 				if exp {
 					ac = colPLSelText
 				}
 				if img := pl.meta.ArtistCover(a); img != nil {
 					blit(gtx, img, image.Rect(15, ry+1, 55, ry+41))
 				}
-				pl.ui.textAt(gtx, pl.ui.fontUI, unit.Sp(9), a, ac, image.Pt(59, ry+9))
+				pl.ui.plTextAt(gtx, a, ac, image.Pt(59, ry+9))
 				if n := pl.meta.ArtistTrackCount(a); n > 0 {
 					cnt := fmt.Sprintf(language.T("pl.artist.tracks"), n)
-					pl.ui.textAt(gtx, pl.ui.fontUI, unit.Sp(9), cnt, colPLFile, image.Pt(59, ry+25))
+					pl.ui.plTextAt(gtx, cnt, pl.ui.skinTextColor(), image.Pt(59, ry+25))
 				}
 				pl.plArtistBtns[ai].scrollFn = func(dy float32) { pl.plArtistScrollAcc += dy }
 				b := &pl.plArtistBtns[ai]
@@ -1221,7 +1273,7 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 			pl.plFolderScroll = 0
 		}
 		panel := image.Rect(12, areaTop, winW-23, areaTop+folderH)
-		fillRect(gtx.Ops, panel, pl.plListBgColor())
+		fillRect(gtx.Ops, panel, pl.plMusBgColor())
 		cs := clip.Rect(panel).Push(gtx.Ops)
 		// scroll via deslocamento de ry (sem op.Offset: quebrava a área de eventos)
 		ry := areaTop - int(pl.plFolderScroll)
@@ -1251,22 +1303,22 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 					fillRect(gtx.Ops, image.Rect(bx1-2, by0, bx1, by1), genGreen)
 				}
 				if curDir != "" && dir == curDir {
-					fillRect(gtx.Ops, image.Rect(rowR.Min.X, rowR.Min.Y, rowR.Max.X, rowR.Min.Y+1), colPLText)
-					fillRect(gtx.Ops, image.Rect(rowR.Min.X, rowR.Max.Y-1, rowR.Max.X, rowR.Max.Y), colPLText)
-					fillRect(gtx.Ops, image.Rect(rowR.Min.X, rowR.Min.Y, rowR.Min.X+1, rowR.Max.Y), colPLText)
-					fillRect(gtx.Ops, image.Rect(rowR.Max.X-1, rowR.Min.Y, rowR.Max.X, rowR.Max.Y), colPLText)
+					fillRect(gtx.Ops, image.Rect(rowR.Min.X, rowR.Min.Y, rowR.Max.X, rowR.Min.Y+1), pl.ui.skinTextColor())
+					fillRect(gtx.Ops, image.Rect(rowR.Min.X, rowR.Max.Y-1, rowR.Max.X, rowR.Max.Y), pl.ui.skinTextColor())
+					fillRect(gtx.Ops, image.Rect(rowR.Min.X, rowR.Min.Y, rowR.Min.X+1, rowR.Max.Y), pl.ui.skinTextColor())
+					fillRect(gtx.Ops, image.Rect(rowR.Max.X-1, rowR.Min.Y, rowR.Max.X, rowR.Max.Y), pl.ui.skinTextColor())
 				}
-				ac := colPLText
+				ac := pl.ui.skinTextColor()
 				if exp {
 					ac = colPLSelText
 				}
 				if img := pl.meta.FolderCover(dir); img != nil {
 					blit(gtx, img, image.Rect(15, ry+1, 55, ry+41))
 				}
-				pl.ui.textAt(gtx, pl.ui.fontUI, unit.Sp(9), pl.meta.FolderName(dir), ac, image.Pt(59, ry+9))
+				pl.ui.plTextAt(gtx, pl.meta.FolderName(dir), ac, image.Pt(59, ry+9))
 				if n := pl.meta.FolderTrackCount(dir); n > 0 {
 					cnt := fmt.Sprintf(language.T("pl.artist.tracks"), n)
-					pl.ui.textAt(gtx, pl.ui.fontUI, unit.Sp(9), cnt, colPLFile, image.Pt(59, ry+25))
+					pl.ui.plTextAt(gtx, cnt, pl.ui.skinTextColor(), image.Pt(59, ry+25))
 				}
 				pl.plFolderBtns[di].scrollFn = func(dy float32) { pl.plFolderScrollAcc += dy }
 				b := &pl.plFolderBtns[di]
@@ -1377,7 +1429,7 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 			pl.plAlbumScroll = 0
 		}
 		panel := image.Rect(12, areaTop, winW-23, areaTop+albumH)
-		fillRect(gtx.Ops, panel, pl.plListBgColor())
+		fillRect(gtx.Ops, panel, pl.plMusBgColor())
 		cs := clip.Rect(panel).Push(gtx.Ops)
 		ry := areaTop - int(pl.plAlbumScroll)
 		// roda primeiro (embaixo): se fosse por cima, engoliria os Press dos botões
@@ -1404,22 +1456,22 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 					fillRect(gtx.Ops, image.Rect(bx1-2, by0, bx1, by1), genGreen)
 				}
 				if curAlb != "" && al == curAlb {
-					fillRect(gtx.Ops, image.Rect(rowR.Min.X, rowR.Min.Y, rowR.Max.X, rowR.Min.Y+1), colPLText)
-					fillRect(gtx.Ops, image.Rect(rowR.Min.X, rowR.Max.Y-1, rowR.Max.X, rowR.Max.Y), colPLText)
-					fillRect(gtx.Ops, image.Rect(rowR.Min.X, rowR.Min.Y, rowR.Min.X+1, rowR.Max.Y), colPLText)
-					fillRect(gtx.Ops, image.Rect(rowR.Max.X-1, rowR.Min.Y, rowR.Max.X, rowR.Max.Y), colPLText)
+					fillRect(gtx.Ops, image.Rect(rowR.Min.X, rowR.Min.Y, rowR.Max.X, rowR.Min.Y+1), pl.ui.skinTextColor())
+					fillRect(gtx.Ops, image.Rect(rowR.Min.X, rowR.Max.Y-1, rowR.Max.X, rowR.Max.Y), pl.ui.skinTextColor())
+					fillRect(gtx.Ops, image.Rect(rowR.Min.X, rowR.Min.Y, rowR.Min.X+1, rowR.Max.Y), pl.ui.skinTextColor())
+					fillRect(gtx.Ops, image.Rect(rowR.Max.X-1, rowR.Min.Y, rowR.Max.X, rowR.Max.Y), pl.ui.skinTextColor())
 				}
-				ac := colPLText
+				ac := pl.ui.skinTextColor()
 				if exp {
 					ac = colPLSelText
 				}
 				if img := pl.meta.AlbumCover(al); img != nil {
 					blit(gtx, img, image.Rect(15, ry+1, 55, ry+41))
 				}
-				pl.ui.textAt(gtx, pl.ui.fontUI, unit.Sp(9), al, ac, image.Pt(59, ry+9))
+				pl.ui.plTextAt(gtx, al, ac, image.Pt(59, ry+9))
 				if n := pl.meta.AlbumTrackCount(al); n > 0 {
 					cnt := fmt.Sprintf(language.T("pl.artist.tracks"), n)
-					pl.ui.textAt(gtx, pl.ui.fontUI, unit.Sp(9), cnt, colPLFile, image.Pt(59, ry+25))
+					pl.ui.plTextAt(gtx, cnt, pl.ui.skinTextColor(), image.Pt(59, ry+25))
 				}
 				pl.plAlbumBtns[ai2].scrollFn = func(dy float32) { pl.plAlbumScrollAcc += dy }
 				b := &pl.plAlbumBtns[ai2]
@@ -1491,7 +1543,11 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 
 	// fundo da lista
 	listR := image.Rect(12, plTopH+16+genreH+artistH, winW-23, botY-3)
-	fillRect(gtx.Ops, listR, pl.plListBgColor())
+	listBg := pl.plListBgColor()
+	if songsOn {
+		listBg = plBg
+	}
+	fillRect(gtx.Ops, listR, listBg)
 
 	pl.plWheel(gtx, listR)
 
@@ -1510,7 +1566,7 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 	if pl.plGenSel == 5 {
 		// LIST: placeholder em destaque no lugar da lista
 		m := op.Record(gtx.Ops)
-		paint.ColorOp{Color: colPLText}.Add(gtx.Ops)
+		paint.ColorOp{Color: pl.ui.skinTextColor()}.Add(gtx.Ops)
 		mat := m.Stop()
 		loff := op.Offset(listR.Min).Push(gtx.Ops)
 		lgtx := gtx
@@ -1537,7 +1593,7 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 	for _, i := range order {
 		n, _ := pl.meta.TrackTitle(i)
 		if n == "" {
-			n = filepath.Base(tracks[i])
+			n = textSanitize(filepath.Base(tracks[i]))
 		}
 		names[i] = strings.ToLower(n)
 	}
@@ -1645,7 +1701,7 @@ func (pl *plw) artistTracks(a string, tracks []string) []int {
 	for _, i := range idx {
 		n, _ := pl.meta.TrackTitle(i)
 		if n == "" {
-			n = filepath.Base(tracks[i])
+			n = textSanitize(filepath.Base(tracks[i]))
 		}
 		names[i] = strings.ToLower(n)
 	}
@@ -1770,7 +1826,11 @@ func (pl *plw) plAlbumWheel(gtx layout.Context, r image.Rectangle) {
 		if !ok {
 			continue
 		}
-		pl.plAlbumScrollAcc += e.Scroll.Y * wheelMul
+		if pl.key == "pl" {
+			pl.plAlbumScrollAcc -= e.Scroll.Y * wheelMul
+		} else {
+			pl.plAlbumScrollAcc += e.Scroll.Y * wheelMul
+		}
 	}
 }
 
@@ -1803,7 +1863,11 @@ func (pl *plw) plGenreWheel(gtx layout.Context, r image.Rectangle) {
 				continue
 			}
 		}
-		pl.plGenreScrollAcc += e.Scroll.Y * wheelMul
+		if pl.key == "pl" {
+			pl.plGenreScrollAcc -= e.Scroll.Y * wheelMul
+		} else {
+			pl.plGenreScrollAcc += e.Scroll.Y * wheelMul
+		}
 	}
 }
 
@@ -1863,7 +1927,7 @@ func (pl *plw) genreTracks(g string, tracks []string) []int {
 	for _, i := range idx {
 		n, _ := pl.meta.TrackTitle(i)
 		if n == "" {
-			n = filepath.Base(tracks[i])
+			n = textSanitize(filepath.Base(tracks[i]))
 		}
 		names[i] = strings.ToLower(n)
 	}
@@ -1927,7 +1991,7 @@ func (pl *plw) albumTracks(a string, tracks []string) []int {
 	for _, i := range idx {
 		n, _ := pl.meta.TrackTitle(i)
 		if n == "" {
-			n = filepath.Base(tracks[i])
+			n = textSanitize(filepath.Base(tracks[i]))
 		}
 		names[i] = strings.ToLower(n)
 	}
@@ -1942,7 +2006,7 @@ func (pl *plw) folderTracks(dir string, tracks []string) []int {
 	for _, i := range idx {
 		n, _ := pl.meta.TrackTitle(i)
 		if n == "" {
-			n = filepath.Base(tracks[i])
+			n = textSanitize(filepath.Base(tracks[i]))
 		}
 		names[i] = strings.ToLower(n)
 	}
@@ -2122,7 +2186,7 @@ func (pl *plw) plBottom(gtx layout.Context, winW, winH, botY int, tracks []strin
 		pl.ui.shapeMu.Unlock()
 		off.Pop()
 		ic.Pop()
-		pl.ui.textAt(gtx, pl.ui.fontUI, unit.Sp(8), "enter = add",
+		pl.ui.plTextAt(gtx, "enter = add",
 			color.NRGBA{R: 0x80, G: 0x80, B: 0x90, A: 0xFF}, image.Pt(er.Max.X-52, er.Min.Y+10))
 	}
 
@@ -2187,9 +2251,6 @@ func (pl *plw) plBottom(gtx layout.Context, winW, winH, botY int, tracks []strin
 	pl.ui.sprFit(gtx, "PLEDIT", image.Rect(124, 72, 125, 110),
 		image.Rect(winW-150, botY, winW-113, botY+38))
 
-
-
-
 	// sprite PLEDIT (139,79-224,91) 10px à direita dos 4 botões
 	pl.ui.sprFit(gtx, "PLEDIT", image.Rect(139, 79, 224, 91),
 		image.Rect(133, botY+5, 218, botY+29))
@@ -2207,47 +2268,12 @@ func (pl *plw) plBottom(gtx layout.Context, winW, winH, botY int, tracks []strin
 		for i, ch := range str {
 			cx := x + i*10
 			if ch == '-' {
-				for j := 0; j < 5; j++ {
-					fillRect(gtx.Ops,
-						image.Rect(cx+5-j, y+5+j*2, cx+7-j, y+7+j*2), lcdGreen)
-				}
+				pl.ui.plTextAt(gtx, "-", lcdGreen, image.Pt(cx+2, y))
 				continue
 			}
 			d := int(ch - '0')
 			pl.ui.spr(gtx, "NUMBERS", image.Rect(d*9, 0, d*9+9, 13),
 				image.Rect(cx, y, cx+9, y+13))
-		}
-	}
-
-	barR := image.Rect(winW-194, botY-192, winW-105, botY-182)
-
-	// contagem: painel aberto = categorias/faixas da categoria expandida;
-	// lista normal = total de faixas
-	if pl.plCount > 0 {
-		bx, by := plMenuX+4*29+4, botY+9
-		box := image.Rect(bx, by, bx+64, by+16)
-		if box.Max.X+8 < barR.Min.X {
-			panelOpen := pl.plGenreOpen || pl.plArtistOpen || pl.plFolderOpen || pl.plAlbumOpen
-			s := fmt.Sprintf("%d", pl.plCount)
-			if panelOpen {
-				s = fmt.Sprintf("%d/%d", pl.plCount, pl.plCount2)
-			}
-			x := box.Max.X - 5 - len(s)*10
-			lcdGreen := color.NRGBA{R: 0, G: 0xF8, B: 0, A: 0xFF}
-			for i, ch := range s {
-				cx := x + i*10
-				if ch == '/' {
-					// '/' em blocos (NUMBERS só tem dígitos)
-					for j := 0; j < 5; j++ {
-						fillRect(gtx.Ops,
-							image.Rect(cx+5-j, by+2+j*2, cx+7-j, by+4+j*2), lcdGreen)
-					}
-					continue
-				}
-				d := int(ch - '0')
-				pl.ui.spr(gtx, "NUMBERS", image.Rect(d*9, 0, d*9+9, 13),
-					image.Rect(cx, by+2, cx+9, by+15))
-			}
 		}
 	}
 
@@ -2369,7 +2395,7 @@ func (pl *plw) plRow(gtx layout.Context, i int, tracks []string, w int, order []
 		fillRect(gtx.Ops, r, colPLCurBg)
 	}
 	if sel {
-		fillRect(gtx.Ops, r, colPLSelBg)
+		fillRect(gtx.Ops, r, pl.ui.pleditColor("SelectedBG", colPLSelBg))
 	}
 	artist, title, hasMeta := pl.meta.TrackParts(i)
 	twoLine := hasMeta && artist != "" && title != ""
@@ -2383,7 +2409,7 @@ func (pl *plw) plRow(gtx layout.Context, i int, tracks []string, w int, order []
 		}
 	}
 	if name == "" {
-		name = filepath.Base(tracks[i])
+		name = textSanitize(filepath.Base(tracks[i]))
 	}
 	if sel && !twoLine {
 		name = "> " + name
@@ -2404,12 +2430,9 @@ func (pl *plw) plRow(gtx layout.Context, i int, tracks []string, w int, order []
 		}
 		name += "  " + strings.TrimSpace(sb.String())
 	}
-	c := colPLText
-	if !hasMeta {
-		c = colPLFile // sem metadados: nome do arquivo em verde claro
-	}
+	c := pl.ui.skinTextColor()
 	if cur {
-		c = colPLCur
+		c = pl.ui.pleditColor("Current", colPLCur)
 	}
 	if sel {
 		c = colPLSelText
@@ -2418,10 +2441,10 @@ func (pl *plw) plRow(gtx layout.Context, i int, tracks []string, w int, order []
 		blit(gtx, img, image.Rect(1, 1, 41, 41))
 	}
 	if twoLine {
-		pl.ui.textAt(gtx, pl.ui.fontUI, unit.Sp(9), artist, c, image.Pt(45, 9))
-		pl.ui.textAt(gtx, pl.ui.fontUI, unit.Sp(9), name, c, image.Pt(45, 23))
+		pl.ui.plTextAt(gtx, artist, c, image.Pt(45, 9))
+		pl.ui.plTextAt(gtx, name, c, image.Pt(45, 23))
 	} else {
-		pl.ui.textAt(gtx, pl.ui.fontUI, unit.Sp(9), name, c, image.Pt(45, 16))
+		pl.ui.plTextAt(gtx, name, c, image.Pt(45, 16))
 	}
 	for len(pl.plRowClicks) <= i {
 		pl.plRowClicks = append(pl.plRowClicks, uibtn{})
@@ -2451,10 +2474,10 @@ func (pl *plw) plRow(gtx layout.Context, i int, tracks []string, w int, order []
 	}
 	if cur {
 		// borda verde na faixa tocando
-		fillRect(gtx.Ops, image.Rect(r.Min.X, r.Min.Y, r.Max.X, r.Min.Y+1), colPLText)
-		fillRect(gtx.Ops, image.Rect(r.Min.X, r.Max.Y-1, r.Max.X, r.Max.Y), colPLText)
-		fillRect(gtx.Ops, image.Rect(r.Min.X, r.Min.Y, r.Min.X+1, r.Max.Y), colPLText)
-		fillRect(gtx.Ops, image.Rect(r.Max.X-1, r.Min.Y, r.Max.X, r.Max.Y), colPLText)
+		fillRect(gtx.Ops, image.Rect(r.Min.X, r.Min.Y, r.Max.X, r.Min.Y+1), pl.ui.skinTextColor())
+		fillRect(gtx.Ops, image.Rect(r.Min.X, r.Max.Y-1, r.Max.X, r.Max.Y), pl.ui.skinTextColor())
+		fillRect(gtx.Ops, image.Rect(r.Min.X, r.Min.Y, r.Min.X+1, r.Max.Y), pl.ui.skinTextColor())
+		fillRect(gtx.Ops, image.Rect(r.Max.X-1, r.Min.Y, r.Max.X, r.Max.Y), pl.ui.skinTextColor())
 	}
 	return layout.Dimensions{Size: image.Pt(w, h)}
 }
