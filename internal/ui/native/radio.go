@@ -15,9 +15,12 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
+
+	"sfrega/internal/language"
 
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
@@ -38,6 +41,26 @@ var radiosJSON []byte
 
 //go:embed radioicons/*.png
 var radioIconFS embed.FS
+
+//go:embed radio_default.png
+var radioDefaultPNG []byte
+
+var (
+	radioDefOnce sync.Once
+	radioDefImg  image.Image
+)
+
+// radioFallbackIcon devolve o ícone do app (assets/icon.png) usado quando a
+// estação não tem ícone — substitui a letra inicial no placeholder.
+func radioFallbackIcon() image.Image {
+	radioDefOnce.Do(func() {
+		img, _, err := image.Decode(bytes.NewReader(radioDefaultPNG))
+		if err == nil {
+			radioDefImg = img
+		}
+	})
+	return radioDefImg
+}
 
 // radioStation é uma estação de rádio do catálogo.
 type radioStation struct {
@@ -61,9 +84,20 @@ var (
 // loadRadios lê o catálogo (configPath tem precedência sobre o embed).
 func loadRadios() []radioStation {
 	radiosOnce.Do(func() {
+		// No Android, /sdcard/sfrega/configs/ é gravável via adb/SD card e
+		// tem precedência sobre o config do app — permite atualizar o
+		// catálogo sem rebuild.
+		override := ""
+		if runtime.GOOS == "android" {
+			if b, err := os.ReadFile("/sdcard/sfrega/configs/radios.json"); err == nil && len(b) > 0 {
+				override = string(b)
+			}
+		}
 		data := radiosJSON
 		p := configPath("radios.json")
-		if b, err := os.ReadFile(p); err == nil && len(b) > 0 {
+		if override != "" {
+			data = []byte(override)
+		} else if b, err := os.ReadFile(p); err == nil && len(b) > 0 {
 			data = b
 		} else {
 			// semeia o arquivo do usuário com o catálogo padrão
@@ -231,16 +265,7 @@ func radioInfo(st radioStation) string {
 	return strings.Join(parts, "  ·  ")
 }
 
-// notaImportante é o aviso exibido abaixo de "nenhum resultado" na busca.
-const notaImportante = `Nota Importante:
-
-este aplicativo apenas repassa as web rádios de seus próprios donos. Não temos qualquer poder sobre o que cada uma deles compartilha ou decide para suas programações.
-
-frequentemente uma rádio pode parar sem aviso, tente outra por favor!
-
-obrigado.`
-
-// plRadioNote desenha o aviso com wrap dentro de nr.
+// plRadioNote desenha o aviso traduzido (chave radio.note) com wrap.
 func (pl *plw) plRadioNote(gtx layout.Context, nr image.Rectangle) {
 	cs := clip.Rect(nr).Push(gtx.Ops)
 	off := op.Offset(nr.Min).Push(gtx.Ops)
@@ -251,7 +276,7 @@ func (pl *plw) plRadioNote(gtx layout.Context, nr image.Rectangle) {
 	paint.ColorOp{Color: colRadioDim}.Add(lg.Ops)
 	mat := m.Stop()
 	pl.ui.shapeMu.Lock()
-	widget.Label{Alignment: text.Start}.Layout(lg, pl.ui.shaper, pl.ui.fontUI, unit.Sp(8), notaImportante, mat)
+	widget.Label{Alignment: text.Start}.Layout(lg, pl.ui.shaper, pl.ui.fontUI, unit.Sp(8), language.T("radio.note"), mat)
 	pl.ui.shapeMu.Unlock()
 	off.Pop()
 	cs.Pop()
@@ -315,7 +340,9 @@ func (pl *plw) plRadioGrid(gtx layout.Context, listR image.Rectangle) {
 			blit(gtx, img, ir)
 		} else {
 			fillRect(gtx.Ops, ir, colRadioPh)
-			if st.Name != "" {
+			if img := radioFallbackIcon(); img != nil {
+				blit(gtx, img, ir)
+			} else if st.Name != "" {
 				pl.ui.textAt(gtx, pl.ui.fontBold, unit.Sp(16), strings.ToUpper(st.Name[:1]),
 					colRadioTxt, image.Pt(ir.Min.X+15, ir.Min.Y+12))
 			}

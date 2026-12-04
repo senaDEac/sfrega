@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	"sfrega/internal/language"
+
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -256,7 +258,7 @@ func radioPickOfStation(st radioStation) radioPick {
 }
 
 func radioPickOfResult(r radioResult) radioPick {
-	return radioPick{Name: r.Title, Icon: r.Image, Guide: r.GuideID, Desc: r.Desc, Subtitle: r.Subtitle}
+	return radioPick{Name: r.Title, URL: r.URL, Icon: r.Image, Guide: r.GuideID, Desc: r.Desc, Subtitle: r.Subtitle}
 }
 
 func radioPickOfEntry(e radioPlEntry) radioPick {
@@ -499,13 +501,13 @@ func (pl *plw) plRadioPop(gtx layout.Context, winW, winH int) {
 			}
 		}
 		if inCatalog {
-			ui.plTextAt(gtx, "já adicionada", colRadioDim,
+			ui.plTextAt(gtx, language.T("radio.pop.already"), colRadioDim,
 				image.Pt(addR.Min.X+6, addR.Min.Y+5))
 			rmR := image.Rect(addR.Max.X-64, addR.Min.Y, addR.Max.X, addR.Max.Y)
-			popBtn(rmR, "Remover", color.NRGBA{R: 0xB0, G: 0x22, B: 0x22, A: 0xFF},
+			popBtn(rmR, language.T("radio.pop.remove"), color.NRGBA{R: 0xB0, G: 0x22, B: 0x22, A: 0xFF},
 				func() { pl.radioRemoveStation() })
 		} else {
-			popBtn(addR, "Adicionar", color.NRGBA{R: 0x1E, G: 0x7A, B: 0x46, A: 0xFF},
+			popBtn(addR, language.T("radio.pop.add"), color.NRGBA{R: 0x1E, G: 0x7A, B: 0x46, A: 0xFF},
 				func() { pl.radioAddToCatalog() })
 		}
 		rowY += radioPopRow
@@ -523,7 +525,7 @@ func (pl *plw) plRadioPop(gtx layout.Context, winW, winH int) {
 			grp := g
 			line(lbl, true, func() { pl.radioTogglePlaylist(grp) })
 		}
-		line("+ adicionar playlist", true, func() {
+		line(language.T("radio.pop.add_playlist"), true, func() {
 			pop.mode = 1
 			pop.scroll = 0
 			pop.ed.SetText("")
@@ -533,7 +535,7 @@ func (pl *plw) plRadioPop(gtx layout.Context, winW, winH int) {
 		})
 	} else {
 		// modo nome da nova playlist
-		ui.plTextAt(gtx, "nome da playlist:", colRadioDim,
+		ui.plTextAt(gtx, language.T("radio.pop.playlist_name"), colRadioDim,
 			image.Pt(menuR.Min.X+6, rowY+5))
 		rowY += radioPopRow
 
@@ -576,8 +578,8 @@ func (pl *plw) plRadioPop(gtx layout.Context, winW, winH int) {
 
 		okR := image.Rect(menuR.Min.X+4, rowY, menuR.Min.X+44, rowY+radioPopRow-4)
 		ccR := image.Rect(menuR.Max.X-44, rowY, menuR.Max.X-4, rowY+radioPopRow-4)
-		drawRow(okR, "OK", true, func() { pl.radioCreatePlaylist() })
-		drawRow(ccR, "sair", true, func() {
+		drawRow(okR, language.T("radio.pop.ok"), true, func() { pl.radioCreatePlaylist() })
+		drawRow(ccR, language.T("radio.pop.quit"), true, func() {
 			pop.mode = 0
 			pop.scroll = 0
 			if pl.win != nil {
@@ -1089,7 +1091,9 @@ func (pl *plw) plRadioGroupPanel(gtx layout.Context, winW, botY int) int {
 				blit(gtx, img, ir)
 			} else {
 				fillRect(gtx.Ops, ir, colRadioPh)
-				if e.Name != "" {
+				if img := radioFallbackIcon(); img != nil {
+					blit(gtx, img, ir)
+				} else if e.Name != "" {
 					ui.plTextAt(gtx,
 						strings.ToUpper(e.Name[:1]), colRadioTxt,
 						image.Pt(ir.Min.X+13, ir.Min.Y+13))
@@ -1324,6 +1328,9 @@ func (pl *plw) plRadioGroupPanel(gtx layout.Context, winW, botY int) int {
 					blit(gtx, img, ir)
 				} else {
 					fillRect(gtx.Ops, ir, colRadioPh)
+					if img := radioFallbackIcon(); img != nil {
+						blit(gtx, img, ir)
+					}
 				}
 				if ui.p.StreamTitle() != "" && ui.p.StreamTitle() == rw.e.Name {
 					rrectBorder(gtx, ir, 6, 2, color.NRGBA{R: 0x30, G: 0xD0, B: 0x40, A: 0xFF})

@@ -9,6 +9,13 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
+
+	"golang.org/x/text/runes"
+	"golang.org/x/text/transform"
+	"golang.org/x/text/unicode/norm"
+
+	"sfrega/internal/language"
 
 	"gioui.org/io/event"
 	"gioui.org/io/key"
@@ -31,6 +38,7 @@ type radioResult struct {
 	Desc     string
 	Image    string
 	GuideID  string
+	URL      string // stream direto (estações do catálogo local)
 }
 
 var tuneInHTTP = &http.Client{Timeout: 20 * time.Second}
@@ -117,6 +125,59 @@ func searchTuneIn(query string) ([]radioResult, error) {
 	return out, nil
 }
 
+// normRadioQuery normaliza texto para comparação: minúsculo, sem acentos
+// e só [a-z0-9] — "Rádio 80 FM" e "radio80fm" viram a mesma chave.
+var radioNormT = transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
+
+func normRadioQuery(s string) string {
+	t, _, err := transform.String(radioNormT, strings.ToLower(s))
+	if err != nil {
+		t = strings.ToLower(s)
+	}
+	var b strings.Builder
+	for _, r := range t {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// mergeRadioResults antepõe estações do catálogo local que casam com a
+// busca (nome normalizado contido na query ou vice-versa). O catálogo tem
+// URLs diretas valendo mais que o GuideId do TuneIn, que nem sempre resolve.
+func mergeRadioResults(query string, remote []radioResult) []radioResult {
+	q := normRadioQuery(query)
+	if q == "" {
+		return remote
+	}
+	var out []radioResult
+	seen := map[string]bool{}
+	for _, st := range radiosList {
+		n := normRadioQuery(st.Name)
+		if n == "" || !(strings.Contains(n, q) || strings.Contains(q, n)) {
+			continue
+		}
+		seen[n] = true
+		out = append(out, radioResult{
+			Title:    st.Name,
+			Subtitle: st.Desc,
+			Image:    st.Icon,
+			GuideID:  st.Guide,
+			URL:      st.URL,
+		})
+	}
+	for _, r := range remote {
+		n := normRadioQuery(r.Title)
+		if n != "" && seen[n] {
+			continue
+		}
+		seen[n] = true
+		out = append(out, r)
+	}
+	return out
+}
+
 // resolveRadioStream resolve o GuideId num URL de stream reproduzível.
 // O Tune.ashx já devolve a url direta do áudio; o endpoint listen.stream
 // da cadeia original do site está fora do ar (DNS morto) — fica como
@@ -175,7 +236,7 @@ func (pl *plw) startRadioSearch() {
 		return
 	}
 	pl.radioSearching = true
-	pl.radioSrchStat = "buscando…"
+	pl.radioSrchStat = language.T("radio.search.busy")
 	pl.radioResults = nil
 	pl.radioPage = 0
 	pl.radioScroll = 0
@@ -187,9 +248,11 @@ func (pl *plw) startRadioSearch() {
 		res, err := searchTuneIn(q)
 		pl.radioSearching = false
 		if err != nil {
-			pl.radioSrchStat = "erro: " + err.Error()
-		} else {
-			pl.radioResults = res
+			pl.radioSrchStat = language.T("radio.search.error") + " " + err.Error()
+			res = nil
+		}
+		pl.radioResults = mergeRadioResults(q, res)
+		if err == nil {
 			pl.radioSrchStat = ""
 		}
 		if pl.win != nil {
@@ -201,7 +264,11 @@ func (pl *plw) startRadioSearch() {
 // playRadioResult resolve o stream da estação e toca (background — a
 // resolução são 2 chamadas HTTP).
 func (pl *plw) playRadioResult(r radioResult) {
-	pl.radioSrchStat = "resolvendo " + r.Title + "…"
+	if r.URL != "" {
+		_ = pl.ui.p.PlayStream(r.Title, r.URL)
+		return
+	}
+	pl.radioSrchStat = fmt.Sprintf(language.T("radio.search.resolving"), r.Title)
 	if pl.win != nil {
 		pl.win.Invalidate()
 	}
@@ -266,7 +333,7 @@ func (pl *plw) plRadioSearch(gtx layout.Context, listR image.Rectangle) {
 	off.Pop()
 	ic.Pop()
 	if pl.radioEd.Len() == 0 {
-		ui.plTextAt(gtx, "digite o nome da rádio e pressione Enter",
+		ui.plTextAt(gtx, language.T("radio.search.hint"),
 			color.NRGBA{R: 0x60, G: 0x60, B: 0x68, A: 0xFF}, image.Pt(inR.Min.X+7, inR.Min.Y+7))
 	}
 
@@ -276,7 +343,7 @@ func (pl *plw) plRadioSearch(gtx layout.Context, listR image.Rectangle) {
 	pageTop := resTop + 22
 	areaH := listR.Max.Y - pageTop
 	if pl.radioSearching {
-		ui.plTextAt(gtx, "buscando estações…",
+		ui.plTextAt(gtx, language.T("radio.search.searching"),
 			colRadioDim, image.Pt(listR.Min.X+4, pageTop+2))
 	}
 	if pl.radioSrchStat != "" {
@@ -355,7 +422,7 @@ func (pl *plw) plRadioSearch(gtx layout.Context, listR image.Rectangle) {
 		pl.radioScroll = 0
 	}
 	if len(all) == 0 && !pl.radioSearching && pl.radioSrchStat == "" {
-		ui.plTextAt(gtx, "nenhum resultado — digite e pressione Enter para buscar",
+		ui.plTextAt(gtx, language.T("radio.search.empty"),
 			colRadioDim, image.Pt(listR.Min.X+4, pageTop+2))
 		// aviso ~20px abaixo da mensagem de vazio
 		pl.plRadioNote(gtx, image.Rect(listR.Min.X+4, pageTop+24, listR.Max.X-4, listR.Max.Y))
@@ -381,6 +448,9 @@ func (pl *plw) plRadioSearch(gtx layout.Context, listR image.Rectangle) {
 			blit(gtx, img, ir)
 		} else {
 			fillRect(gtx.Ops, ir, colRadioPh)
+			if img := radioFallbackIcon(); img != nil {
+				blit(gtx, img, ir)
+			}
 		}
 		if ui.p.StreamTitle() != "" && ui.p.StreamTitle() == r.Title {
 			rrectBorder(gtx, ir, 6, 2, color.NRGBA{R: 0x30, G: 0xD0, B: 0x40, A: 0xFF})

@@ -48,3 +48,26 @@ pl.btn.radios=RADIOS
 store.back=<- Menu
 store.loading=Loading...
 store.reload=Reload
+pl.btn.search=SEARCH
+menu.updated=ALL UPDATED
+radio.search.busy=searching…
+radio.search.error=error:
+radio.search.resolving=resolving %s…
+radio.search.hint=type the radio name and press Enter
+radio.search.searching=searching stations…
+radio.search.empty=no results — type and press Enter to search
+radio.pop.already=already added
+radio.pop.remove=Remove
+radio.pop.add=Add
+radio.pop.add_playlist=+ add playlist
+radio.pop.playlist_name=playlist name:
+radio.pop.ok=OK
+radio.pop.quit=quit
+radio.note=Important Notice:
+this app only relays web radios from their own owners. We have no control over what each one shares or decides for its programming.
+frequently a radio may stop without warning, please try another one!
+thank you.
+pl.btn.tvs=TV
+iptv.cats=Categories
+iptv.channels=%d channels
+iptv.empty=no IPTV playlists found

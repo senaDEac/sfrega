@@ -4,7 +4,7 @@
    "icon": "assets/images/logos/radio80fm.png",
    "name": "Radio 80FM",
    "type": "general",
-   "url": "http://104.247.221.130:9020/;",
+   "url": "https://centova3.transmissaodigital.com:20030/stream",
    "vol": ".0",
    "status": "offLine",
    "desc": "80FM"

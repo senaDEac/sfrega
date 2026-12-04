@@ -116,6 +116,8 @@ func (pl *plw) plWheel(gtx layout.Context, r image.Rectangle) {
 		}
 		if pl.key == "rd" && (pl.showRadios || pl.radioSearch) {
 			pl.radioScrollAcc += e.Scroll.Y * wheelMul
+		} else if pl.key == "vd" && pl.showIPTV {
+			pl.iptvScrollAcc += e.Scroll.Y * wheelMul
 		} else if pl.key == "pl" {
 			pl.plList.ScrollBy(-e.Scroll.Y * wheelMul / plRowH)
 		} else {
@@ -258,12 +260,14 @@ func (pl *plw) layoutPL(gtx layout.Context) {
 		sAcc = &pl.plAlbumScrollAcc
 	case pl.key == "rd" && (pl.showRadios || pl.radioSearch):
 		sAcc = &pl.radioScrollAcc
+	case pl.key == "vd" && pl.showIPTV:
+		sAcc = &pl.iptvScrollAcc
 	default:
 		sAcc = &pl.plScrollAcc
 		sDir = -1 // lista principal consome via ScrollBy (sinal oposto)
 	}
 	pl.plTouchScroll(gtx, &plTouchTag,
-		image.Rect(12, plTopH+16, winW-23, botY-3), sAcc, sDir)
+		image.Rect(12, plTopH+16+pl.iptvPad(), winW-23, botY-3), sAcc, sDir)
 	pl.plBottom(gtx, winW, winH, botY, tracks)
 	pl.plRadioPop(gtx, winW, winH)
 }
@@ -495,7 +499,9 @@ func (pl *plw) plShadeBar(gtx layout.Context, winW int, R func(int, int, int, in
 						blit(gtx, img, ir)
 					} else {
 						fillRect(gtx.Ops, ir, colRadioPh)
-						if favs[i].Name != "" {
+						if img := radioFallbackIcon(); img != nil {
+							blit(gtx, img, ir)
+						} else if favs[i].Name != "" {
 							pl.ui.plTextAt(gtx,
 								strings.ToUpper(favs[i].Name[:1]), colRadioTxt,
 								image.Pt(ir.Min.X+5, ir.Min.Y+4))
@@ -775,13 +781,16 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 	if pl.key == "rd" {
 		songsLbl = language.T("pl.btn.radios")
 	}
+	if pl.key == "vd" {
+		songsLbl = language.T("pl.btn.tvs")
+	}
 	labels := []string{
 		language.T("pl.btn.genre"), songsLbl,
 		language.T("pl.btn.artist"), language.T("pl.btn.folders"),
 		language.T("pl.btn.albums"), language.T("pl.btn.list"),
 	}
 	if pl.key == "rd" {
-		labels[5] = "BUSCA" // na janela Radio o botão vira busca de estações
+		labels[5] = language.T("pl.btn.search") // na janela Radio o botão vira busca de estações
 	}
 	dark := color.NRGBA{R: 0x10, G: 0x10, B: 0x18, A: 0xFF}
 	genGreen := color.NRGBA{R: 0x80, G: 0x00, B: 0x20, A: 0xFF} // bordeaux
@@ -794,6 +803,25 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 	if pl.key == "pl" {
 		hidden[5] = true
 	}
+	// quadro do canal corrente (janela Video): faixa fixa acima dos
+	// botões GENEX, que descem junto via iptvPad; visível sempre que um
+	// canal estiver tocando, não importa o botão GENEX pressionado
+	if pl.iptvBoxOn() {
+		bw := pl.iptvVW
+		if bw <= 0 {
+			bw = 176
+		}
+		if bw > winW-41 {
+			bw = winW - 41
+		}
+		if bw < 88 {
+			bw = 88
+		}
+		boxR := R(14, plTopH+3, bw, pl.iptvBoxH())
+		pl.plIPTVNowBox(gtx, boxR)
+		pl.plIPTVResize(gtx, boxR, winW, botY)
+	}
+
 	vi := 0
 	for i, gb := range gbtns {
 		if hidden[i] {
@@ -801,7 +829,7 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 		}
 		bx := 14 + vi*47
 		vi++
-		dst := R(bx, plTopH+3, 45, 11)
+		dst := R(bx, plTopH+3+pl.iptvPad(), 45, 11)
 		// fundo branco; o sprite GENEX da skin fica por cima.
 		btnBg := color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
 		fillRect(gtx.Ops, dst, btnBg)
@@ -834,12 +862,16 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 				pl.plArtistOpen = false
 				pl.plFolderOpen = false
 			}
-			if i == 1 { // MÚSICAS/RÁDIOS: na janela Radio alterna a grade de estações
+			if i == 1 { // MÚSICAS/RÁDIOS/TVS: alterna a grade de estações/canais
 				if pl.key == "rd" {
 					pl.showRadios = !pl.showRadios
 					pl.radioSearch = false
 					pl.radioScroll = 0
 					pl.radioScrollAcc = 0
+				} else if pl.key == "vd" {
+					pl.showIPTV = !pl.showIPTV
+					pl.iptvScroll = 0
+					pl.iptvScrollAcc = 0
 				} else {
 					pl.showRadios = false
 				}
@@ -862,31 +894,31 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 					pl.radioScrollAcc = 0
 				}
 				pl.showRadios = false
+				pl.showIPTV = false
 				pl.plGenreOpen = false
 				pl.plArtistOpen = false
 				pl.plFolderOpen = false
 				pl.plAlbumOpen = false
 			}
-			if pl.plGenSel == i {
-				pl.plGenSel = -1
-			} else {
-				pl.plGenSel = i
-			}
+			// botão apertado fica preso: só troca de seleção quando
+			// outro botão GENEX é apertado (sem toggle-off no mesmo)
+			pl.plGenSel = i
 			pl.savePanel()
 		}
-		// RADIOS ativo na janela Radio: botão fica vermelho
+		// RADIOS/TVS ativo: botão fica vermelho
 		radiosOn := pl.key == "rd" && i == 1 && pl.showRadios
-		if radiosOn {
+		iptvOn := pl.key == "vd" && i == 1 && pl.showIPTV
+		if radiosOn || iptvOn {
 			fillRect(gtx.Ops, dst, color.NRGBA{R: 0xC0, G: 0x10, B: 0x10, A: 0x70})
 		}
 		lc := dark
 		musOn := i == 1 && songsOn
-		sel := pl.plGenSel == i || radiosOn || musOn || (i == 0 && pl.plGenreOpen) || (i == 2 && pl.plArtistOpen) || (i == 3 && pl.plFolderOpen) || (i == 4 && pl.plAlbumOpen)
+		sel := pl.plGenSel == i || radiosOn || iptvOn || musOn || (i == 0 && pl.plGenreOpen) || (i == 2 && pl.plArtistOpen) || (i == 3 && pl.plFolderOpen) || (i == 4 && pl.plAlbumOpen)
 		if sel {
 			pl.ui.plTextCtr(gtx, labels[i], dst, genGreen)
-			// borda no botão selecionado (vermelha no RADIOS ativo)
+			// borda no botão selecionado (vermelha no RADIOS/TVS ativo)
 			bc := genGreen
-			if radiosOn {
+			if radiosOn || iptvOn {
 				bc = color.NRGBA{R: 0xFF, G: 0x30, B: 0x30, A: 0xFF}
 			}
 			bx0, by0 := dst.Min.X, dst.Min.Y
@@ -931,7 +963,7 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 				}
 			}
 		}
-		areaTop := plTopH + 16
+		areaTop := plTopH + 16 + pl.iptvPad()
 		avail := botY - 3 - areaTop
 		contentH := (len(genres) + expN) * plRowH
 		gH := contentH
@@ -1094,7 +1126,7 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 				}
 			}
 		}
-		areaTop := plTopH + 16 + genreH
+		areaTop := plTopH + 16 + pl.iptvPad() + genreH
 		avail := botY - 3 - areaTop
 		contentH := (len(artists) + expN) * plRowH
 		artistH = contentH
@@ -1253,7 +1285,7 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 				}
 			}
 		}
-		areaTop := plTopH + 16 + genreH
+		areaTop := plTopH + 16 + pl.iptvPad() + genreH
 		avail := botY - 3 - areaTop
 		contentH := (len(folders) + expN) * plRowH
 		folderH := contentH
@@ -1409,7 +1441,7 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 				}
 			}
 		}
-		areaTop := plTopH + 16 + genreH
+		areaTop := plTopH + 16 + pl.iptvPad() + genreH
 		avail := botY - 3 - areaTop
 		contentH := (len(albums) + expN) * plRowH
 		albumH := contentH
@@ -1545,7 +1577,7 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 	}
 
 	// fundo da lista
-	listR := image.Rect(12, plTopH+16+genreH+artistH, winW-23, botY-3)
+	listR := image.Rect(12, plTopH+16+pl.iptvPad()+genreH+artistH, winW-23, botY-3)
 	listBg := pl.plListBgColor()
 	if songsOn {
 		listBg = plBg
@@ -1563,6 +1595,12 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 	// janela Radio com LIST ativo: busca de estações (TuneIn) no lugar das faixas
 	if pl.key == "rd" && pl.radioSearch {
 		pl.plRadioSearch(gtx, listR)
+		return
+	}
+
+	// janela Video com TVS ativo: categorias/canais IPTV (.m3u) no lugar das faixas
+	if pl.key == "vd" && pl.showIPTV {
+		pl.plIPTVView(gtx, listR)
 		return
 	}
 
