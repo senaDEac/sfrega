@@ -704,9 +704,10 @@ func saveSpecSel(code string) {
 	_ = os.WriteFile(p, []byte(code+"\n"), 0o644)
 }
 
-// speedVals: velocidades das 5 posições do dial (esq→dir). O rótulo da
-// posição 0 é "-0.5" (metade da velocidade), exibido na UI.
-var speedVals = [5]float64{0.5, 1, 1.5, 2, 2.5}
+// speedVals: velocidades das 5 posições do dial (esq→dir), da mais
+// rápida para a mais lenta. speedLabels são os rótulos exibidos.
+var speedVals = [5]float64{2.5, 2, 1.5, 1, 0.5}
+var speedLabels = [5]string{"-0.5", "1.0", "1.5", "2.0", "2.5"}
 
 // loadSpeed lê configs/speed.txt (velocidade global, padrão 1.0).
 func loadSpeed() float64 {

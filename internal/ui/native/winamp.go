@@ -601,10 +601,7 @@ func (ui *uiState) volBal(gtx layout.Context, R func(int, int, int, int) image.R
 		if si > 4 {
 			si = 4
 		}
-		lbl := "-0.5"
-		if si > 0 {
-			lbl = fmt.Sprintf("%.1f", speedVals[si])
-		}
+		lbl := speedLabels[si]
 		bob := int(math.Sin(float64(time.Now().UnixMilli())/400.0) * 1.5)
 		const sensSp = unit.Sp(40)
 		dim := ui.textDim(gtx, ui.fontBold, sensSp, lbl)
