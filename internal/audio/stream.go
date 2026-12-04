@@ -39,6 +39,7 @@ func OpenStream(url string) (*StreamDecoder, error) {
 		"-f", "f32le", "-acodec", "pcm_f32le",
 		"-ar", "44100", "-ac", "2",
 		"pipe:1")
+	cmd.Env = ffmpegCmdEnv()
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, err

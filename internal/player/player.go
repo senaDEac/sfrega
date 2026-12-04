@@ -120,6 +120,7 @@ type Player struct {
 	tracks    []string
 	index     int
 	liveTitle string        // título de stream ao vivo ("" = faixa da playlist)
+	liveURL   string        // url do stream ao vivo
 	queue     []int         // ordem de reprodução de um grupo (nil = playlist inteira)
 	qpos      int           // posição atual dentro de queue (-1 = sem fila)
 	listFile  string        // playlist persistida em m3u ("" = desativado)
@@ -1018,6 +1019,7 @@ func (p *Player) playIndexLocked(i int) error {
 	}
 	p.index = i
 	p.liveTitle = ""
+	p.liveURL = ""
 	if p.dec != nil {
 		p.closeTrackLocked()
 		p.rb.Clear()
@@ -1051,6 +1053,13 @@ func (p *Player) StreamTitle() string {
 
 // StreamICY retorna o título ICY ("música corrente") do stream ao vivo,
 // ou "" quando não há stream ou a estação não envia metadados.
+// StreamKey retorna a url do stream ao vivo ("" = faixa da playlist).
+func (p *Player) StreamKey() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.liveURL
+}
+
 func (p *Player) StreamICY() string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -1561,6 +1570,7 @@ func (p *Player) PlayStream(name, url string) error {
 	p.shufRemain = nil
 	p.index = -1
 	p.liveTitle = name
+	p.liveURL = url
 	p.closeTrackLocked()
 	p.rb.Clear()
 	p.clearAnalyzeQ()

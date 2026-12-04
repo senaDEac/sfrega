@@ -761,7 +761,11 @@ func (ui *uiState) specSensKey() string {
 	}
 	path := ""
 	if ui.p != nil {
-		path = ui.p.TrackAt(ui.p.Index())
+		if sk := ui.p.StreamKey(); sk != "" {
+			path = "radio|" + sk // sensibilidade persistida por rádio
+		} else {
+			path = ui.p.TrackAt(ui.p.Index())
+		}
 	}
 	return spec + "|" + path
 }

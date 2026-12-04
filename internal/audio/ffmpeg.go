@@ -68,10 +68,42 @@ func ffToolIn(dir, name string) string {
 			}
 		}
 	}
+	// Android: o binário vai embarcado como lib nativa (nativeLibraryDir
+	// é o único lugar onde o SELinux permite exec) — a GioActivity grava
+	// o path completo em <dataDir>/ffmpeg.dir.
+	if runtime.GOOS == "android" && name == "ffmpeg" {
+		if home, err := os.UserHomeDir(); err == nil {
+			if b, err := os.ReadFile(filepath.Join(home, "ffmpeg.dir")); err == nil {
+				if p := strings.TrimSpace(string(b)); p != "" {
+					if st, err := os.Stat(p); err == nil && !st.IsDir() {
+						return p
+					}
+				}
+			}
+		}
+	}
 	if p, err := exec.LookPath(exeName); err == nil {
 		return p
 	}
 	return ""
+}
+
+// ffmpegCmdEnv devolve o env extra p/ o processo ffmpeg (Android:
+// libc++_shared.so fica ao lado do binário no filesDir).
+func ffmpegCmdEnv() []string {
+	if runtime.GOOS != "android" {
+		return nil
+	}
+	bin := ffmpegBin()
+	if bin == "" {
+		return nil
+	}
+	dir := filepath.Dir(bin)
+	env := append(os.Environ(), "LD_LIBRARY_PATH="+dir)
+	if home, err := os.UserHomeDir(); err == nil {
+		env = append(env, "SSL_CERT_FILE="+filepath.Join(home, "cacerts.pem"))
+	}
+	return env
 }
 
 func ffmpegBin() string { return ffTool("SFREGA_FFMPEG", "ffmpeg") }
@@ -153,6 +185,7 @@ func (d *FFmpegDecoder) start(offsetSec float64) error {
 		"-ar", strconv.Itoa(ffRate), "-ac", "2",
 		"pipe:1")
 	cmd := exec.Command(ffmpegBin(), args...)
+	cmd.Env = ffmpegCmdEnv()
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return err

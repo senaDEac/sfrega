@@ -24,7 +24,7 @@ mkdir -p "$WORK/src/org/gioui" "$WORK/classes" "$WORK/dex"
 # thread, surface translúcida etc.).
 GIO=third_party/gioui/app
 cp "$GIO/Gio.java" "$GIO/GioActivity.java" "$GIO/GioView.java" "$WORK/src/org/gioui/"
-cp android/OverlayService.java "$WORK/src/org/gioui/"
+cp android/OverlayService.java android/Ffmpeg.java "$WORK/src/org/gioui/"
 # SurfaceView translúcida: permite ver o wallpaper através da janela
 sed -i 's|setBackgroundColor(Color.argb(0, 0, 0, 0));|setBackgroundColor(Color.argb(0, 0, 0, 0));\n\t\tgetHolder().setFormat(android.graphics.PixelFormat.TRANSLUCENT);|' "$WORK/src/org/gioui/GioView.java"
 # GioView dentro de Service (overlay): os casts para Activity quebrariam — guarda instanceof
@@ -102,6 +102,7 @@ s = s.replace(old, add, 1)
 old = "super.onCreate(state);"
 add = """super.onCreate(state);
 		inst = this;
+		org.gioui.Ffmpeg.ensure(this);
 		if (android.os.Build.VERSION.SDK_INT >= 33) { requestPermissions(new String[]{"android.permission.READ_MEDIA_AUDIO", "android.permission.POST_NOTIFICATIONS"}, 1); } else { requestPermissions(new String[]{"android.permission.READ_EXTERNAL_STORAGE"}, 1); }
 		new android.os.Handler(android.os.Looper.getMainLooper()).post(new java.lang.Runnable() { public void run() { org.gioui.OverlayService.maybeStart(GioActivity.this); if (!new java.io.File(getFilesDir(),"wallcolors.txt").exists()) { try { android.app.WallpaperManager _wm = android.app.WallpaperManager.getInstance(GioActivity.this); android.app.WallpaperColors _wc = _wm.getWallpaperColors(android.app.WallpaperManager.FLAG_SYSTEM); if (_wc == null) { try { java.io.FileOutputStream _e2=new java.io.FileOutputStream(new java.io.File(getFilesDir(),"wallnull.txt")); _e2.write("null".getBytes()); _e2.close(); } catch (Throwable _x) {} } else { android.graphics.Color _c1=_wc.getPrimaryColor(), _c2=_wc.getSecondaryColor(); android.graphics.Color _c3 = android.os.Build.VERSION.SDK_INT>=31 ? _wc.getTertiaryColor() : _c2; StringBuilder _sb=new StringBuilder(); _sb.append((int)(_c1.red()*255)).append(",").append((int)(_c1.green()*255)).append(",").append((int)(_c1.blue()*255)).append("\\n"); _sb.append((int)(_c2.red()*255)).append(",").append((int)(_c2.green()*255)).append(",").append((int)(_c2.blue()*255)).append("\\n"); _sb.append((int)(_c3.red()*255)).append(",").append((int)(_c3.green()*255)).append(",").append((int)(_c3.blue()*255)).append("\\n"); java.io.FileOutputStream _fos=new java.io.FileOutputStream(new java.io.File(getFilesDir(),"wallcolors.txt")); _fos.write(_sb.toString().getBytes()); _fos.close(); } } catch (Throwable _t) { try { java.io.FileOutputStream _e=new java.io.FileOutputStream(new java.io.File(getFilesDir(),"wallerr.txt")); _e.write((_t.toString()+"\\n").getBytes()); _e.close(); } catch (Throwable _x) {} } } new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this, 500); } });"""
 assert old in s, "super.onCreate nao achado"
@@ -438,6 +439,7 @@ cat > "$WORK/AndroidManifest.xml" <<'MANIFEST'
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
     <application android:label="sfrega" android:icon="@mipmap/ic_launcher"
+        android:extractNativeLibs="true"
         android:theme="@style/SfregaTheme" android:debuggable="true">
         <activity android:name="org.gioui.GioActivity"
             android:exported="true"
@@ -484,6 +486,10 @@ w = sys.argv[1]
 with zipfile.ZipFile('sfrega.apk', 'a', compression=zipfile.ZIP_STORED) as z:
     z.write(os.path.join(w, 'dex/classes.dex'), 'classes.dex')
     z.write(os.path.join(w, 'libgio.so'), 'lib/arm64-v8a/libgio.so')
+    # ffmpeg p/ rádios: vai como "lib" p/ o Android extrair no
+    # nativeLibraryDir — único dir onde o SELinux permite exec pelo app
+    z.write('dist/ffmpeg/android-arm64/ffmpeg', 'lib/arm64-v8a/libffmpeg_exec.so')
+    z.write('dist/ffmpeg/android-arm64/libc++_shared.so', 'lib/arm64-v8a/libc++_shared.so')
 PY
 
 echo "==> alinhando e assinando"
