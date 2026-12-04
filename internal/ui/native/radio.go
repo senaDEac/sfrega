@@ -21,8 +21,12 @@ import (
 
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/op/clip"
+	"gioui.org/op/paint"
+	"gioui.org/text"
 	"gioui.org/unit"
+	"gioui.org/widget"
 )
 
 // Catálogo de rádios (extraído do projeto VintageRadio). O json embutido é
@@ -227,6 +231,32 @@ func radioInfo(st radioStation) string {
 	return strings.Join(parts, "  ·  ")
 }
 
+// notaImportante é o aviso exibido abaixo de "nenhum resultado" na busca.
+const notaImportante = `Nota Importante:
+
+este aplicativo apenas repassa as web rádios de seus próprios donos. Não temos qualquer poder sobre o que cada uma deles compartilha ou decide para suas programações.
+
+frequentemente uma rádio pode parar sem aviso, tente outra por favor!
+
+obrigado.`
+
+// plRadioNote desenha o aviso com wrap dentro de nr.
+func (pl *plw) plRadioNote(gtx layout.Context, nr image.Rectangle) {
+	cs := clip.Rect(nr).Push(gtx.Ops)
+	off := op.Offset(nr.Min).Push(gtx.Ops)
+	lg := gtx
+	lg.Constraints.Min = image.Point{}
+	lg.Constraints.Max = image.Pt(nr.Dx(), nr.Dy())
+	m := op.Record(lg.Ops)
+	paint.ColorOp{Color: colRadioDim}.Add(lg.Ops)
+	mat := m.Stop()
+	pl.ui.shapeMu.Lock()
+	widget.Label{Alignment: text.Start}.Layout(lg, pl.ui.shaper, pl.ui.fontUI, unit.Sp(8), notaImportante, mat)
+	pl.ui.shapeMu.Unlock()
+	off.Pop()
+	cs.Pop()
+}
+
 // plRadioGrid desenha a lista de estações no lugar da lista de faixas
 // (janela Radio, botão RADIOS ativo): uma rádio por linha com ícone e
 // todas as informações do catálogo. Duplo-clique toca o stream.
@@ -311,8 +341,12 @@ func (pl *plw) plRadioGrid(gtx layout.Context, listR image.Rectangle) {
 		b := &pl.radioBtns[idx]
 		if pl.radioPop == nil {
 			b.scrollFn = func(dy float32) { pl.radioScrollAcc += dy }
+			// touch: arrastar o dedo rola a lista (clique é suprimido
+			// pelo moved do uibtn quando o deslocamento passa de ~12px)
+			b.dragFn = func(dx, dy float32) { pl.radioScrollAcc += dy }
 		} else {
 			b.scrollFn = nil
+			b.dragFn = nil
 		}
 		if pl.ui.button(gtx, b, line, func(gtx layout.Context, down bool) {
 			if down {

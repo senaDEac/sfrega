@@ -780,6 +780,9 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 		language.T("pl.btn.artist"), language.T("pl.btn.folders"),
 		language.T("pl.btn.albums"), language.T("pl.btn.list"),
 	}
+	if pl.key == "rd" {
+		labels[5] = "BUSCA" // na janela Radio o botão vira busca de estações
+	}
 	dark := color.NRGBA{R: 0x10, G: 0x10, B: 0x18, A: 0xFF}
 	genGreen := color.NRGBA{R: 0x80, G: 0x00, B: 0x20, A: 0xFF} // bordeaux
 	// janela Radio não tem pastas/artistas/álbuns: esconde esses botões;

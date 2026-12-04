@@ -480,6 +480,12 @@ func (pl *plw) loadJSON() {
 	pl.plAlbumExpand = st.AlbumExpand
 	pl.plGenSel = st.GenSel
 	pl.showRadios = st.Radios && pl.key == "rd"
+	// BUSCA (GenSel 5) persiste a busca de estações junto — sem isso a
+	// janela Radio reabria com GenSel=5 mas radioSearch desligado e
+	// caía no placeholder "Man at Work"
+	if pl.key == "rd" && pl.plGenSel == 5 {
+		pl.radioSearch = true
+	}
 	pl.plOpen = st.Open
 }
 

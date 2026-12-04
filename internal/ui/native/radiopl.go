@@ -1,6 +1,7 @@
 package native
 
 import (
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -71,20 +72,30 @@ var (
 // radioPlBuiltin são os grupos criados por padrão.
 var radioPlBuiltin = []string{"Favoritos", "Rock", "Pop", "NewAge"}
 
+//go:embed radioPlaylists.json
+var radioPlsJSON []byte // playlists padrão da instalação
+
 func radioPlPath() string { return configPath("radioPlaylists.json") }
 
-// loadRadioPls carrega (uma vez) as playlists de rádio; garante os grupos
-// padrão mesmo num arquivo novo.
+// loadRadioPls carrega (uma vez) as playlists de rádio; sem arquivo do
+// usuário semeia com o padrão embutido (estações "sintonizadas" na aba
+// Gêneros no momento do build).
 func loadRadioPls() map[string][]radioPlEntry {
 	radioPlOnce.Do(func() {
 		m := map[string][]radioPlEntry{}
-		if b, err := os.ReadFile(radioPlPath()); err == nil {
-			var f struct {
-				Playlists map[string][]radioPlEntry `json:"playlists"`
-			}
-			if json.Unmarshal(b, &f) == nil && f.Playlists != nil {
-				m = f.Playlists
-			}
+		data := radioPlsJSON
+		p := radioPlPath()
+		if b, err := os.ReadFile(p); err == nil && len(b) > 0 {
+			data = b
+		} else {
+			_ = os.MkdirAll(filepath.Dir(p), 0o755)
+			_ = os.WriteFile(p, radioPlsJSON, 0o644)
+		}
+		var f struct {
+			Playlists map[string][]radioPlEntry `json:"playlists"`
+		}
+		if json.Unmarshal(data, &f) == nil && f.Playlists != nil {
+			m = f.Playlists
 		}
 		for _, g := range radioPlBuiltin {
 			if m[g] == nil {
@@ -1269,8 +1280,10 @@ func (pl *plw) plRadioGroupPanel(gtx layout.Context, winW, botY int) int {
 			b := &pl.plGenreBtns[ri]
 			if pl.radioPop == nil {
 				b.scrollFn = func(dy float32) { pl.plGenreScrollAcc += dy }
+				b.dragFn = func(dx, dy float32) { pl.plGenreScrollAcc += dy }
 			} else {
 				b.scrollFn = nil
+				b.dragFn = nil
 			}
 			if ui.button(gtx, b, rowR, func(gtx layout.Context, down bool) {
 				if down {

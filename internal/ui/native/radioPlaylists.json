@@ -1,0 +1,414 @@
+{
+  "playlists": {
+    "80s": [
+      {
+        "name": "80s80s Italo Disco",
+        "icon": "https://cdn-profiles.tunein.com/s307738/images/logod.png?t=636863430630000000",
+        "guide": "s307738",
+        "desc": "Kaum ein Genre füllte in den 80s die Tanzflächen besser als Italo Disco.\n\nHier gibt es ein ganzes Radio mit den großen Dance-Hits der 80er.",
+        "subtitle": "Von der Tanzfläche in die Charts. Ein Radio rund um Italo Disco."
+      }
+    ],
+    "Dance": [
+      {
+        "name": "80s80s In The Mix",
+        "icon": "https://cdn-profiles.tunein.com/s309775/images/logod.jpg?t=637562861750000000",
+        "guide": "s309775",
+        "desc": "80s80s In The Mix ist das durchgemixte Radio für die 80er-Party oder zur Motivation. Abtanzen und gute Laune nonstop im Mix garantiert, denn die 80s hatten die besten Hits. DJ-Feeling pur.",
+        "subtitle": "80s80s In The Mix – nonstop DJ-Feeling. Präsentiert von 80s80s -"
+      },
+      {
+        "name": "90s90s DANCE RADIO",
+        "icon": "https://cdn-profiles.tunein.com/s323852/images/logod.png?t=638197456570000000",
+        "guide": "s323852",
+        "subtitle": "Kein Musikstil hat die Musikszene Deutschlands und das Leben von jungen Menschen so geprägt wie der"
+      },
+      {
+        "name": "90s90s In The Mix",
+        "icon": "https://cdn-profiles.tunein.com/s308474/images/logod.png?t=637014668910000000",
+        "guide": "s308474",
+        "desc": "90s90s In The Mix: Der Sound der 90er – nonstop gemixt. Das Real90s-DJ-Radio. 90s Hits, 90s Eurodance, 90s House und alle Hymnen des Jahrzehnts. Nonstop und immer gemixt.",
+        "subtitle": "90s90s In The Mix: Der Sound der 90er nonstop gemixt – das Real 90s-DJ-Radio"
+      },
+      {
+        "name": "90s90s Dance",
+        "icon": "https://cdn-profiles.tunein.com/s301791/images/logod.png?t=636480577103430000",
+        "guide": "s301791",
+        "desc": "90er Dance-Musik füllt die Tanzflächen. Die Dance-Dekade ist zurück, denn 90s90s Dance feiert den schnellen Beat. Egal ob Klassiker oder seltene DJ-Projekte, wir haben alle Platten aufgelegt und uns für die besten Tanznummern entschieden. Dieses Radio...",
+        "subtitle": "90s90s Dance: Der Dancesound der 90er."
+      }
+    ],
+    "Favoritos": [
+      {
+        "name": "Antena 1 São Paulo",
+        "url": "https://antenaone.crossradio.com.br/stream/1",
+        "icon": "assets/images/logos/antena1.png",
+        "desc": "antena1",
+        "pospx": [
+          98,
+          0
+        ]
+      },
+      {
+        "name": "Alpha FM São Paulo",
+        "url": "https://playerservices.streamtheworld.com/api/livestream-redirect/RADIO_ALPHAFM.mp3",
+        "icon": "assets/images/logos/alphafmsp.png",
+        "desc": "Alpha FM São Paulo",
+        "pospx": [
+          3.8461537,
+          0.5913043
+        ]
+      },
+      {
+        "name": "89FM São Paulo",
+        "url": "https://playerservices.streamtheworld.com/api/livestream-redirect/RADIO_89FM.mp3",
+        "icon": "assets/images/logos/89fm.png",
+        "desc": "89 fm a radio rock",
+        "pospx": [
+          0,
+          47
+        ]
+      },
+      {
+        "name": "JovemPan Noticias SP",
+        "url": "https://ice.fabricahost.com.br/jovempanourinhos/",
+        "icon": "assets/images/logos/jovempan.png",
+        "desc": "jovempan",
+        "pospx": [
+          52.884617,
+          0
+        ]
+      },
+      {
+        "name": "KISS FM São Paulo",
+        "url": "https://playerservices.streamtheworld.com/api/livestream-redirect/RADIO_KISSFMAAC.aac",
+        "icon": "assets/images/logos/kissfm.png",
+        "desc": "Kiss FM São Paulo",
+        "pospx": [
+          50,
+          47
+        ]
+      },
+      {
+        "name": "80s80s Rock",
+        "icon": "https://cdn-profiles.tunein.com/s308939/images/logod.png?t=637121358480000000",
+        "guide": "s308939",
+        "desc": "80s80s Rock. Die besten Rock Songs der 80er – nonstop. Von 80s80s - Real 80s Radio.",
+        "subtitle": "Real 80s Rock Sound. Nonstop.",
+        "pospx": [
+          9,
+          111
+        ]
+      },
+      {
+        "name": "Rádio Bandeirantes São Paulo 90.9",
+        "icon": "https://cdn-profiles.tunein.com/s86562/images/logod.jpg?t=638290610990000000",
+        "guide": "s86562",
+        "desc": "A Rádio Bandeirantes é a origem do Grupo Bandeirantes de Comunicação, que está presente na cobertura dos principais fatos da história do Brasil e do mundo desde 1937. Transmitiu todas as Copas do Mundo desde 1958, é referência no jornalismo esportivo...",
+        "subtitle": "Jornada Esportiva",
+        "pospx": [
+          143,
+          1
+        ]
+      },
+      {
+        "name": "Rádio CBN Rio 92.5",
+        "url": "https://medias.sgr.globo.com/hls/aCBNRJ/aCBNRJ.m3u8",
+        "icon": "https://cdn-profiles.tunein.com/s1143/images/logoq.png?t=156589",
+        "desc": "A rádio que toca notícia",
+        "pospx": [
+          187,
+          0
+        ]
+      },
+      {
+        "name": "80s80s Love",
+        "icon": "https://cdn-radiotime-logos.tunein.com/s263272d.png",
+        "guide": "s263272",
+        "desc": "80s80s Love. Die besten Love Songs der 80er – nonstop. Von 80s80s - Real 80s Radio. Entdecke Love-Songs, die du aus den 80ern kennst, neu! Im Hier und Heute. Von Careless Whisper bis Time After Time. Von Lionel Richie bis Cyndi Lauper. Alle nur einen...",
+        "subtitle": "Die besten Love Songs der 80er. Nonstop.",
+        "pospx": [
+          140,
+          67
+        ]
+      },
+      {
+        "name": "90s90s Rock",
+        "icon": "https://cdn-profiles.tunein.com/s321834/images/logod.png?t=638023891800000000",
+        "guide": "s321834",
+        "desc": "90s90s Rock. Die besten Rock-Songs der 90er – nonstop. Von 90s90s – Real 90s Radio.",
+        "subtitle": "90s90s Rock. Nonstop die besten Rocksongs aus den 90ern.",
+        "pospx": [
+          9,
+          155
+        ]
+      },
+      {
+        "name": "90s90s House",
+        "icon": "https://cdn-profiles.tunein.com/s321835/images/logod.png?t=638023893480000000",
+        "guide": "s321835",
+        "desc": "90s90s House. Die besten Housetracks der 90er – nonstop. Von 90s90s – Real 90s Radio.",
+        "subtitle": "90s90s House. Nonstop die besten Housetracks aus den 90ern.",
+        "pospx": [
+          56,
+          154
+        ]
+      },
+      {
+        "name": "90s90s In The Mix",
+        "icon": "https://cdn-profiles.tunein.com/s308474/images/logod.png?t=637014668910000000",
+        "guide": "s308474",
+        "desc": "90s90s In The Mix: Der Sound der 90er – nonstop gemixt. Das Real90s-DJ-Radio. 90s Hits, 90s Eurodance, 90s House und alle Hymnen des Jahrzehnts. Nonstop und immer gemixt.",
+        "subtitle": "90s90s In The Mix: Der Sound der 90er nonstop gemixt – das Real 90s-DJ-Radio",
+        "pospx": [
+          230,
+          155
+        ]
+      },
+      {
+        "name": "90s90s DANCE RADIO",
+        "icon": "https://cdn-profiles.tunein.com/s323852/images/logod.png?t=638197456570000000",
+        "guide": "s323852",
+        "subtitle": "Kein Musikstil hat die Musikszene Deutschlands und das Leben von jungen Menschen so geprägt wie der",
+        "pospx": [
+          183,
+          153
+        ]
+      },
+      {
+        "name": "90s90s Dance",
+        "icon": "https://cdn-profiles.tunein.com/s301791/images/logod.png?t=636480577103430000",
+        "guide": "s301791",
+        "desc": "90er Dance-Musik füllt die Tanzflächen. Die Dance-Dekade ist zurück, denn 90s90s Dance feiert den schnellen Beat. Egal ob Klassiker oder seltene DJ-Projekte, wir haben alle Platten aufgelegt und uns für die besten Tanznummern entschieden. Dieses Radio...",
+        "subtitle": "90s90s Dance: Der Dancesound der 90er.",
+        "pospx": [
+          141,
+          154
+        ]
+      },
+      {
+        "name": "90s90s Techno",
+        "icon": "https://cdn-profiles.tunein.com/s306625/images/logod.png?t=636673358641530000",
+        "guide": "s306625",
+        "desc": "Die 90er war die große Zeiten der Underground-Clubs, als DJ noch keine Mainstream-Stars der Charts waren. In den 90ern war dieser Sound eine Offenbarung: Musik wie sie damals von keinem Radio gespielt wurde, als Detroit und Berlin den Puls der...",
+        "subtitle": "Die Geburtsstunde von Techno - der typische 90s-Dancesound in ei",
+        "pospx": [
+          99,
+          154
+        ]
+      },
+      {
+        "name": "80s80s DAB",
+        "icon": "https://cdn-profiles.tunein.com/s322608/images/logod.png?t=638065472190000000",
+        "guide": "s322608",
+        "desc": "80s80s. Real 80s Radio. Deutschlandweit im Digitalradio DAB+. Entdecke Musik, die du aus den 80ern kennst, neu! Depeche Mode, Eurythmics, David Bowie, Pet Shop Boys: #so80sbaby",
+        "subtitle": "80s80s DAB+. Real 80s Radio.",
+        "pospx": [
+          142,
+          110
+        ]
+      },
+      {
+        "name": "80s80s MV",
+        "icon": "https://cdn-profiles.tunein.com/s309867/images/logod.png?t=637581213170000000",
+        "guide": "s309867",
+        "desc": "80s80s. Real 80s Radio. Entdecke Musik, die du aus den 80ern kennst, neu! Und dazu: Jede Menge News und Infos aus Mecklenburg-Vorpommern!",
+        "subtitle": "80s80s. Real 80s Radio.",
+        "pospx": [
+          232,
+          108
+        ]
+      },
+      {
+        "name": "80s80s In The Mix",
+        "icon": "https://cdn-profiles.tunein.com/s309775/images/logod.jpg?t=637562861750000000",
+        "guide": "s309775",
+        "desc": "80s80s In The Mix ist das durchgemixte Radio für die 80er-Party oder zur Motivation. Abtanzen und gute Laune nonstop im Mix garantiert, denn die 80s hatten die besten Hits. DJ-Feeling pur.",
+        "subtitle": "80s80s In The Mix – nonstop DJ-Feeling. Präsentiert von 80s80s -",
+        "pospx": [
+          183,
+          110
+        ]
+      },
+      {
+        "name": "80s80s Italo Disco",
+        "icon": "https://cdn-profiles.tunein.com/s307738/images/logod.png?t=636863430630000000",
+        "guide": "s307738",
+        "desc": "Kaum ein Genre füllte in den 80s die Tanzflächen besser als Italo Disco.\n\nHier gibt es ein ganzes Radio mit den großen Dance-Hits der 80er.",
+        "subtitle": "Von der Tanzfläche in die Charts. Ein Radio rund um Italo Disco.",
+        "pospx": [
+          100,
+          112
+        ]
+      },
+      {
+        "name": "80s80s NRW",
+        "icon": "https://cdn-profiles.tunein.com/s325617/images/logod.png?t=638361891000000000",
+        "guide": "s325617",
+        "subtitle": "Der coole Sound der 80er - und alle Infos aus NRW.",
+        "pospx": [
+          183,
+          67
+        ]
+      },
+      {
+        "name": "80s80s Maxis",
+        "icon": "https://cdn-profiles.tunein.com/s309891/images/logod.png?t=637598229150000000",
+        "guide": "s309891",
+        "desc": "80s80s Maxis zelebriert einen der größten Trends der 80er: Die Maxi-Single! Die 12´´ war einer der größten Hypes des Jahrzehnts. Eine Maxi nach der anderen in diesem Radio.",
+        "subtitle": "80s80s In The Mix – nonstop Maxisingle-Feeling. Präsentiert von 80s80s - Real 80s Radio!",
+        "pospx": [
+          57,
+          111
+        ]
+      },
+      {
+        "name": "Rádio Cidade 100.7",
+        "icon": "https://cdn-profiles.tunein.com/s353556/images/logod.png?t=639081640910000000",
+        "guide": "s353556",
+        "desc": "Rádio Cidade 100.7 FM: A rádio número um da região. O melhor do sertanejo e notícias com a autoridade de quem lidera o Sul de Minas",
+        "subtitle": "Você em primeiro lugar!",
+        "pospx": [
+          230,
+          3
+        ]
+      }
+    ],
+    "Lentas": [
+      {
+        "name": "80s80s Love",
+        "icon": "https://cdn-radiotime-logos.tunein.com/s263272d.png",
+        "guide": "s263272",
+        "desc": "80s80s Love. Die besten Love Songs der 80er – nonstop. Von 80s80s - Real 80s Radio. Entdecke Love-Songs, die du aus den 80ern kennst, neu! Im Hier und Heute. Von Careless Whisper bis Time After Time. Von Lionel Richie bis Cyndi Lauper. Alle nur einen...",
+        "subtitle": "Die besten Love Songs der 80er. Nonstop."
+      }
+    ],
+    "NewAge": [],
+    "Noticias": [
+      {
+        "name": "Rádio CBN Rio 92.5",
+        "url": "https://medias.sgr.globo.com/hls/aCBNRJ/aCBNRJ.m3u8",
+        "icon": "https://cdn-profiles.tunein.com/s1143/images/logoq.png?t=156589",
+        "desc": "A rádio que toca notícia"
+      },
+      {
+        "name": "BandNews FM Rio 90.3",
+        "url": "http://evpp.mm.uol.com.br/band/bandnewsfm_rj/playlist.m3u8",
+        "icon": "https://cdn-profiles.tunein.com/s98810/images/logoq.png",
+        "desc": "Em 20 minutos, tudo pode mudar"
+      }
+    ],
+    "Pop": [
+      {
+        "name": "transamerica",
+        "url": "https://playerservices.streamtheworld.com/api/livestream-redirect/RT_SPAAC.aac",
+        "icon": "assets/images/logos/transamerica.png",
+        "desc": "transamerica"
+      },
+      {
+        "name": "89FM São Paulo",
+        "url": "https://playerservices.streamtheworld.com/api/livestream-redirect/RADIO_89FM.mp3",
+        "icon": "assets/images/logos/89fm.png",
+        "desc": "89 fm a radio rock"
+      },
+      {
+        "name": "Alpha FM São Paulo",
+        "url": "https://playerservices.streamtheworld.com/api/livestream-redirect/RADIO_ALPHAFM.mp3",
+        "icon": "assets/images/logos/alphafmsp.png",
+        "desc": "Alpha FM São Paulo"
+      },
+      {
+        "name": "90s90s DAB",
+        "icon": "https://cdn-profiles.tunein.com/s281990/images/logod.png?t=638156899930000000",
+        "guide": "s281990",
+        "desc": "90s90s ist das Radio für den coolen Sound der 90er.\n\nDeutschlandweit im Digitalradio DAB+",
+        "subtitle": "90s90s ist das Radio für den coolen Sound der 90er. Deutschlandweit im Digitalradio DAB+"
+      },
+      {
+        "name": "80s80s MV",
+        "icon": "https://cdn-profiles.tunein.com/s309867/images/logod.png?t=637581213170000000",
+        "guide": "s309867",
+        "desc": "80s80s. Real 80s Radio. Entdecke Musik, die du aus den 80ern kennst, neu! Und dazu: Jede Menge News und Infos aus Mecklenburg-Vorpommern!",
+        "subtitle": "80s80s. Real 80s Radio."
+      },
+      {
+        "name": "80s80s Maxis",
+        "icon": "https://cdn-profiles.tunein.com/s309891/images/logod.png?t=637598229150000000",
+        "guide": "s309891",
+        "desc": "80s80s Maxis zelebriert einen der größten Trends der 80er: Die Maxi-Single! Die 12´´ war einer der größten Hypes des Jahrzehnts. Eine Maxi nach der anderen in diesem Radio.",
+        "subtitle": "80s80s In The Mix – nonstop Maxisingle-Feeling. Präsentiert von 80s80s - Real 80s Radio!"
+      },
+      {
+        "name": "Rádio Bandeirantes São Paulo 90.9",
+        "icon": "https://cdn-profiles.tunein.com/s86562/images/logod.jpg?t=638290610990000000",
+        "guide": "s86562",
+        "desc": "A Rádio Bandeirantes é a origem do Grupo Bandeirantes de Comunicação, que está presente na cobertura dos principais fatos da história do Brasil e do mundo desde 1937. Transmitiu todas as Copas do Mundo desde 1958, é referência no jornalismo esportivo...",
+        "subtitle": "Jornada Esportiva"
+      },
+      {
+        "name": "Rádio Cidade 100.7",
+        "icon": "https://cdn-profiles.tunein.com/s353556/images/logod.png?t=639081640910000000",
+        "guide": "s353556",
+        "desc": "Rádio Cidade 100.7 FM: A rádio número um da região. O melhor do sertanejo e notícias com a autoridade de quem lidera o Sul de Minas",
+        "subtitle": "Você em primeiro lugar!"
+      }
+    ],
+    "Rock": [
+      {
+        "name": "JovemPan Noticias SP",
+        "url": "https://ice.fabricahost.com.br/jovempanourinhos/",
+        "icon": "assets/images/logos/jovempan.png",
+        "desc": "jovempan"
+      },
+      {
+        "name": "Antena 1 São Paulo",
+        "url": "https://antenaone.crossradio.com.br/stream/1",
+        "icon": "assets/images/logos/antena1.png",
+        "desc": "antena1"
+      },
+      {
+        "name": "KISS FM São Paulo",
+        "url": "https://playerservices.streamtheworld.com/api/livestream-redirect/RADIO_KISSFMAAC.aac",
+        "icon": "assets/images/logos/kissfm.png",
+        "desc": "Kiss FM São Paulo"
+      },
+      {
+        "name": "80s80s DAB",
+        "icon": "https://cdn-profiles.tunein.com/s322608/images/logod.png?t=638065472190000000",
+        "guide": "s322608",
+        "desc": "80s80s. Real 80s Radio. Deutschlandweit im Digitalradio DAB+. Entdecke Musik, die du aus den 80ern kennst, neu! Depeche Mode, Eurythmics, David Bowie, Pet Shop Boys: #so80sbaby",
+        "subtitle": "80s80s DAB+. Real 80s Radio."
+      },
+      {
+        "name": "80s80s Rock",
+        "icon": "https://cdn-profiles.tunein.com/s308939/images/logod.png?t=637121358480000000",
+        "guide": "s308939",
+        "desc": "80s80s Rock. Die besten Rock Songs der 80er – nonstop. Von 80s80s - Real 80s Radio.",
+        "subtitle": "Real 80s Rock Sound. Nonstop."
+      },
+      {
+        "name": "90s90s Rock",
+        "icon": "https://cdn-profiles.tunein.com/s321834/images/logod.png?t=638023891800000000",
+        "guide": "s321834",
+        "desc": "90s90s Rock. Die besten Rock-Songs der 90er – nonstop. Von 90s90s – Real 90s Radio.",
+        "subtitle": "90s90s Rock. Nonstop die besten Rocksongs aus den 90ern."
+      }
+    ],
+    "Techcno": [
+      {
+        "name": "90s90s Techno",
+        "icon": "https://cdn-profiles.tunein.com/s306625/images/logod.png?t=636673358641530000",
+        "guide": "s306625",
+        "desc": "Die 90er war die große Zeiten der Underground-Clubs, als DJ noch keine Mainstream-Stars der Charts waren. In den 90ern war dieser Sound eine Offenbarung: Musik wie sie damals von keinem Radio gespielt wurde, als Detroit und Berlin den Puls der...",
+        "subtitle": "Die Geburtsstunde von Techno - der typische 90s-Dancesound in ei"
+      },
+      {
+        "name": "90s90s House",
+        "icon": "https://cdn-profiles.tunein.com/s321835/images/logod.png?t=638023893480000000",
+        "guide": "s321835",
+        "desc": "90s90s House. Die besten Housetracks der 90er – nonstop. Von 90s90s – Real 90s Radio.",
+        "subtitle": "90s90s House. Nonstop die besten Housetracks aus den 90ern."
+      }
+    ]
+  }
+}

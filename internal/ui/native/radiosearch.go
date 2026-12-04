@@ -357,6 +357,8 @@ func (pl *plw) plRadioSearch(gtx layout.Context, listR image.Rectangle) {
 	if len(all) == 0 && !pl.radioSearching && pl.radioSrchStat == "" {
 		ui.plTextAt(gtx, "nenhum resultado — digite e pressione Enter para buscar",
 			colRadioDim, image.Pt(listR.Min.X+4, pageTop+2))
+		// aviso ~20px abaixo da mensagem de vazio
+		pl.plRadioNote(gtx, image.Rect(listR.Min.X+4, pageTop+24, listR.Max.X-4, listR.Max.Y))
 	}
 
 	visTop := int(pl.radioScroll) / radioSrchRowH
@@ -408,8 +410,10 @@ func (pl *plw) plRadioSearch(gtx layout.Context, listR image.Rectangle) {
 		b := &pl.radioSrchBtns[row]
 		if pl.radioPop == nil {
 			b.scrollFn = func(dy float32) { pl.radioScrollAcc += dy }
+			b.dragFn = func(dx, dy float32) { pl.radioScrollAcc += dy }
 		} else {
 			b.scrollFn = nil
+			b.dragFn = nil
 		}
 		if ui.button(gtx, b, line, func(gtx layout.Context, down bool) {
 			if down {

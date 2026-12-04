@@ -12,7 +12,7 @@ Aplicação em **Go** multi-plataforma: Windows, Linux, macOS, Android, iOS.
 - Não commit secrets, binários ou artefatos de build.
 - Detalhes de ambiente local em `00-install/notas.md`.
 
-## Deploy (padrão após mudanças de UI — sempre rebuild + relaunch)
+## Deploy (padrão após mudanças de UI — SEMPRE rebuild + relaunch PC **e** APK Android)
 - Build PC: `go build -o sfrega ./cmd/sfrega`.
 - Reiniciar PC: `pkill -x sfrega` e subir de novo **como usuário sena** (sou root; sem env gráfico falha):
   `su sena -c 'cd /mnt/Dados/projetos/sfrega && nohup env DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus ./sfrega >/home/sena/sfrega.log 2>&1 &'`
