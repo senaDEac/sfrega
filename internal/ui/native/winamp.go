@@ -463,7 +463,7 @@ func (ui *uiState) lcdContent(gtx layout.Context) {
 // measureText mede a largura do título no marquee: glifos 5x6 do
 // TEXT.png com avanço fixo de 5px por caractere.
 func (ui *uiState) measureText(gtx layout.Context, txt string) int {
-	return textWidth(txt)
+	return ui.plTextWidth(gtx, txt)
 }
 
 // txtMat retorna a matriz de material com cor para texto.

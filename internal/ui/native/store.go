@@ -180,14 +180,8 @@ func (ui *uiState) storeRows() []mrow {
 		if isStoreImage(e.name) || (hasImgs && !e.dir) {
 			continue
 		}
-		lbl := e.name
-		if e.dir && !strings.HasSuffix(lbl, "/") {
-			lbl += "/"
-		}
-		// colunas como no índice do navegador: nome, modificado, tamanho
-		if e.mod != "" {
-			lbl += "   " + e.mod
-		}
+		lbl := strings.TrimSuffix(e.name, "/")
+		// coluna de tamanho apenas; data de modificação omitida
 		if e.size != "" && e.size != "-" {
 			lbl += "   " + e.size
 		}

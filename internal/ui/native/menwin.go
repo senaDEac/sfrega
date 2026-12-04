@@ -25,6 +25,7 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
+	"gioui.org/widget"
 
 	"sfrega/internal/language"
 	"sfrega/internal/skins"
@@ -260,8 +261,11 @@ func (ui *uiState) layoutMenu(gtx layout.Context) {
 		contentBot = winH - 12 // Android: margem inferior p/ nav bar
 	}
 	availH := contentBot - contentTop
-	fillRect(gtx.Ops, R(2, contentTop, winW-4, availH),
-		color.NRGBA{R: 0x2D, G: 0x32, B: 0x42, A: 0xFF})
+	menuBg := color.NRGBA{R: 0x2D, G: 0x32, B: 0x42, A: 0xFF}
+	if ui.plMain != nil {
+		menuBg = ui.plMain.plBgColor()
+	}
+	fillRect(gtx.Ops, R(2, contentTop, winW-4, availH), menuBg)
 
 	if ui.menuAbout {
 		cs := clip.Rect(R(2, contentTop, winW-4, availH)).Push(gtx.Ops)
@@ -636,8 +640,7 @@ func (ui *uiState) menuDrawRow(gtx layout.Context, row mrow, bi *int, y, rowRigh
 			ui.menuSpinner(gtx, image.Pt(10, rh/2), updEl)
 		}
 		if !drewIcon {
-			ui.textAt(gtx, ui.fontMenu, unit.Sp(10), lbl, tx,
-				image.Pt(20+row.indent*16, 2))
+			ui.plTextAt(gtx, lbl, tx, image.Pt(20+row.indent*16, 2))
 		}
 		if row.kind == 2 {
 			menuArrow(gtx, mainW-14, rh/2, tx)
@@ -1012,7 +1015,7 @@ func (ui *uiState) storeThumbGrid(gtx layout.Context, area image.Rectangle,
 						blit(gtx, dlIcon(spr), image.Rect(17, 4, 31, 12))
 					}
 				} else {
-					ui.textAt(gtx, ui.fontMenu, unit.Sp(9), lbl, c, image.Pt(20, 3))
+					ui.plTextAt(gtx, lbl, c, image.Pt(20, 2))
 				}
 			})
 			if clicked {
@@ -1298,15 +1301,17 @@ func (ui *uiState) textGlyphsAt(gtx layout.Context, s string, x0, y0 int) {
 	for _, r := range textSanitize(s) {
 		if g := ui.textGlyph(r); g != nil {
 			blit(gtx, g, image.Rect(x, y0, x+5, y0+6))
+			x += 5
+			continue
 		}
-		x += 5
+		x += ui.plFallbackChar(gtx, r, ui.skinTextColor(), image.Pt(x, y0-1))
 	}
 }
 
 // textGlyphs desenha s centralizado em dst com os glifos do TEXT.png
 // (5px de avanço por caractere).
 func (ui *uiState) textGlyphs(gtx layout.Context, s string, dst image.Rectangle) {
-	w := textWidth(s)
+	w := ui.plTextWidth(gtx, s)
 	x := dst.Min.X + (dst.Dx()-w)/2
 	y := dst.Min.Y + (dst.Dy()-6)/2
 	ui.textGlyphsAt(gtx, s, x, y)
@@ -1383,14 +1388,66 @@ func (ui *uiState) plTextAt(gtx layout.Context, s string, c color.NRGBA, pos ima
 	for _, r := range textSanitize(s) {
 		if g := ui.textGlyphTint(r, c); g != nil {
 			blit(gtx, g, image.Rect(x, pos.Y+3, x+5, pos.Y+9))
+			x += 5
+			continue
 		}
-		x += 5
+		x += ui.plFallbackChar(gtx, r, c, image.Pt(x, pos.Y))
 	}
+}
+
+// plFallbackSp é o corpo da fonte vetorial usada para runes sem célula
+// no atlas TEXT.png (CJK, cirílico, árabe...).
+const plFallbackSp = unit.Sp(8)
+
+var plFallbackAdv sync.Map // rune -> int (px)
+
+// plAdvOf devolve o avanço horizontal de um rune sem glifo: mede uma
+// vez com a fonte vetorial e cacheia (o resultado não depende de cor).
+func (ui *uiState) plAdvOf(gtx layout.Context, r rune) int {
+	if v, ok := plFallbackAdv.Load(r); ok {
+		return v.(int)
+	}
+	m := op.Record(gtx.Ops)
+	paint.ColorOp{Color: color.NRGBA{A: 0xFF}}.Add(gtx.Ops)
+	mat := m.Stop()
+	rec := op.Record(gtx.Ops)
+	ui.shapeMu.Lock()
+	d := widget.Label{MaxLines: 1}.Layout(gtx, ui.shaper, ui.fontMenu, plFallbackSp, string(r), mat)
+	ui.shapeMu.Unlock()
+	_ = rec.Stop() // ops gravados no macro nunca são Add -> nada desenha
+	w := d.Size.X
+	if w <= 0 {
+		w = 6
+	}
+	plFallbackAdv.Store(r, w)
+	return w
+}
+
+// plFallbackChar desenha um rune sem glifo no atlas TEXT.png com a
+// fonte vetorial e devolve o avanço horizontal em px.
+func (ui *uiState) plFallbackChar(gtx layout.Context, r rune, c color.NRGBA, pos image.Point) int {
+	w := ui.plAdvOf(gtx, r)
+	ui.textAt(gtx, ui.fontMenu, plFallbackSp, string(r), c, image.Pt(pos.X, pos.Y-1))
+	return w
+}
+
+// plTextWidth é textWidth ciente de glifos: runes cobertos pelo atlas
+// avançam 5px; os demais usam a fonte vetorial (plAdvOf).
+func (ui *uiState) plTextWidth(gtx layout.Context, s string) int {
+	w := 0
+	for _, r := range textSanitize(s) {
+		if row, _ := textCellPos(r); row >= 0 {
+			w += 5
+		} else {
+			w += ui.plAdvOf(gtx, r)
+		}
+	}
+	return w
 }
 
 // plTextCtr desenha s centralizado em dst com os glifos do TEXT.png.
 func (ui *uiState) plTextCtr(gtx layout.Context, s string, dst image.Rectangle, c color.NRGBA) {
-	x := dst.Min.X + (dst.Dx()-textWidth(s))/2
+	x := dst.Min.X + (dst.Dx()-ui.plTextWidth(gtx, s))/2
 	y := dst.Min.Y + (dst.Dy()-6)/2
 	ui.plTextAt(gtx, s, c, image.Pt(x, y-3))
 }
@@ -1530,10 +1587,10 @@ func (ui *uiState) menuScrollbar(gtx layout.Context, winW, top, availH, totalH, 
 func (ui *uiState) menuAboutPanel(gtx layout.Context, winW, top, availH int,
 	R func(int, int, int, int) image.Rectangle) {
 	y := top + 8
-	ui.textAt(gtx, ui.fontMenuBold, unit.Sp(11), language.T("about.title"), colMenuHiText, image.Pt(14, y))
+	ui.plTextAt(gtx, language.T("about.title"), colMenuHiText, image.Pt(14, y+4))
 	y += 20
 	for _, ln := range strings.Split(language.T("about.body"), "\n") {
-		ui.textAt(gtx, ui.fontMenu, unit.Sp(9), ln, colMenuHiText, image.Pt(14, y))
+		ui.plTextAt(gtx, ln, colMenuHiText, image.Pt(14, y+1))
 		y += 14
 	}
 	y += 8
@@ -1544,7 +1601,7 @@ func (ui *uiState) menuAboutPanel(gtx layout.Context, winW, top, availH int,
 		if down || b.over {
 			fillRect(gtx.Ops, R(0, 0, rw, rh), colMenuHover)
 		}
-		ui.textAt(gtx, ui.fontMenu, unit.Sp(10), language.T("about.close"), tx, image.Pt(12, 4))
+		ui.plTextAt(gtx, language.T("about.close"), tx, image.Pt(12, 2))
 	})
 	if clicked {
 		ui.menuAbout = false
