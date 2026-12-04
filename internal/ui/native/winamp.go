@@ -398,15 +398,14 @@ func (ui *uiState) lcdContent(gtx layout.Context) {
 	}
 	mm, ss := (s/60)%100, s%60
 	digits := []int{mm / 10, mm % 10, ss / 10, ss % 10}
-	xs := []int{39, 51, 69, 81}
+	xs := []int{48, 60, 78, 90}
+	if ui.timeRemain && ui.p.Duration() > 0 {
+		ui.plTextAt(gtx, "-", ui.skinTextColor(), image.Pt(41, 26))
+	}
 	for i, d := range digits {
 		ui.spr(gtx, "NUMBERS", R(d*9, 0, 9, 13), R(xs[i], 26, 9, 13))
 	}
-	green := color.NRGBA{R: 0, G: 0xFF, B: 0, A: 0xFF}
-	fillRect(gtx.Ops, R(63, 29, 1, 2), green)
-	fillRect(gtx.Ops, R(63, 32, 1, 2), green)
-	fillRect(gtx.Ops, R(64, 29, 1, 2), green)
-	fillRect(gtx.Ops, R(64, 32, 1, 2), green)
+	ui.plTextAt(gtx, ":", ui.skinTextColor(), image.Pt(72, 26))
 
 	// título com marquee em (111,24,154,12)
 	streamTitle := ui.p.StreamTitle()
