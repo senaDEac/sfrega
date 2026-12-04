@@ -580,7 +580,7 @@ func (ui *uiState) volBal(gtx layout.Context, R func(int, int, int, int) image.R
 				si = i
 			}
 		}
-		ui.balDrag.val = (float32(si) + 0.5) / 5
+		ui.balDrag.val = (float32(si) + 0.5) / 8
 	}
 	ui.spr(gtx, "BALANCE", R(15, 422, 14, 11), R(177+int(ui.balDrag.val*24), 53, 14, 11))
 	ui.scrub(gtx, &ui.balDrag, R(177, 52, 38, 13))
@@ -590,16 +590,16 @@ func (ui *uiState) volBal(gtx layout.Context, R func(int, int, int, int) image.R
 	alpha2 := float32(0)
 	if ui.balDrag.active {
 		alpha2 = 1
-	} else if d := time.Since(ui.sensFadeT); d < 600*time.Millisecond {
+	} else if d := time.Since(ui.balFadeT); d < 600*time.Millisecond {
 		alpha2 = 1 - float32(d)/float32(600*time.Millisecond)
 	}
 	if alpha2 > 0 {
-		si := int(math.Round(float64(ui.balDrag.val)*5 - 0.5))
+		si := int(math.Round(float64(ui.balDrag.val)*8 - 0.5))
 		if si < 0 {
 			si = 0
 		}
-		if si > 4 {
-			si = 4
+		if si > 7 {
+			si = 7
 		}
 		lbl := speedLabels[si]
 		bob := int(math.Sin(float64(time.Now().UnixMilli())/400.0) * 1.5)

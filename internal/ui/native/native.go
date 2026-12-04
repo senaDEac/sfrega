@@ -274,6 +274,7 @@ type uiState struct {
 	specName  string
 	specSens  sync.Map // chave "spec|path" -> float32 (0..1; 0.5 = padrão)
 	sensFadeT time.Time // fim do último drag do slider de sensibilidade
+	balFadeT  time.Time // fim do último drag do slider de velocidade
 	specPeaks [spectrum.Bands]float32
 	specCap   [spectrum.Bands]float32 // capa branca: persegue o pico com atraso
 }
@@ -706,8 +707,8 @@ func saveSpecSel(code string) {
 
 // speedVals: velocidades das 5 posições do dial (esq→dir), da mais
 // rápida para a mais lenta. speedLabels são os rótulos exibidos.
-var speedVals = [5]float64{2.5, 2, 1.5, 1, 0.5}
-var speedLabels = [5]string{"-0.5", "1.0", "1.5", "2.0", "2.5"}
+var speedVals = [8]float64{2, 1.5, 1, 0.8, 2.0 / 3.0, 1.0 / 1.75, 0.5, 1.0 / 3.0}
+var speedLabels = [8]string{"-1.00", "-0.50", "1.00", "1.25", "1.50", "1.75", "2.00", "3.00"}
 
 // loadSpeed lê configs/speed.txt (velocidade global, padrão 1.0).
 func loadSpeed() float64 {
@@ -1451,20 +1452,21 @@ func Run(p *player.Player, musicDirs []string) error {
 	for _, d := range musicDirs {
 		ui.plMain.addDir(d)
 	}
-	ui.balDrag.val = 0.3 // velocidade 1.0 (detente 2 de 5)
+	ui.balDrag.val = 0.3125 // velocidade 1.0 (detente 3 de 8)
 	ui.balDrag.commit = func(t float32) {
-		idx := int(t * 5)
+		idx := int(t * 8)
 		if idx < 0 {
 			idx = 0
 		}
-		if idx > 4 {
-			idx = 4
+		if idx > 7 {
+			idx = 7
 		}
-		ui.balDrag.val = (float32(idx) + 0.5) / 5
+		ui.balDrag.val = (float32(idx) + 0.5) / 8
 		ui.p.SetSpeed(speedVals[idx])
 		saveSpeed(speedVals[idx])
 	}
-	ui.balDrag.releaseFn = func(float32) { ui.sensFadeT = time.Now() }
+	ui.balDrag.releaseFn = func(float32) { ui.balFadeT = time.Now() }
+	ui.balDrag.releaseCommit = true // velocidade só aplica ao soltar o botão
 	ui.p.SetSpeed(loadSpeed())
 	ui.posDrag.commit = func(v float32) { p.SeekFraction(float64(v)) }
 	ui.posDrag.releaseCommit = true
