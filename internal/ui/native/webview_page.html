@@ -8,9 +8,9 @@
 <style>
 table { border-collapse: collapse; width: 100%; height: 100%; table-layout: fixed; }
 tr.top { height: 16px; }
-tr.mid { }
+tr.mid { height: auto; }
 tr.bot { height: 6px; }
-td { text-align: center; font-size: 1.5rem; background-repeat: no-repeat; background-size: 100% 100%; }
+td { text-align: center; font-size: 10px; background-repeat: no-repeat; background-size: 100% 100%; overflow: hidden; }
 .k1  { background-image: url("https://iptv.studioiconplace.com/assets/sfrega/q_c1.png"); }
 .k2a { background-image: url("https://iptv.studioiconplace.com/assets/sfrega/q_2a.png"); }
 .k2b { background-image: url("https://iptv.studioiconplace.com/assets/sfrega/q_2b.png"); }
@@ -27,10 +27,14 @@ td { text-align: center; font-size: 1.5rem; background-repeat: no-repeat; backgr
 <body class="p-0">
 <table>
 <colgroup>
-<col style="width:8.7%"><col style="width:6.5%"><col style="width:56.5%"><col style="width:2.2%"><col style="width:26.1%">
+<col style="width:11px"><col style="width:8px"><col style="width:6px"><col style="width:52px"><col><col style="width:24px"><col style="width:19px">
 </colgroup>
-<tr class="top"><td class="k1">1</td><td class="k2a">2a</td><td class="k2b">2b</td><td class="k2c">2c</td><td class="k3">3</td></tr>
-<tr class="mid"><td class="k4">4</td><td class="k5" colspan="3">5</td><td class="k6">6</td></tr>
+<tr class="top">
+<td class="k4" rowspan="3">4</td>
+<td class="k1">1</td><td class="k2a">2a</td><td class="k2b">2b</td><td class="k2c">2c</td><td class="k3">3</td>
+<td class="k6" rowspan="3">6</td>
+</tr>
+<tr class="mid"><td class="k5" colspan="5">5</td></tr>
 <tr class="bot"><td class="k7">7</td><td class="k8" colspan="3">8</td><td class="k9">9</td></tr>
 </table>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
