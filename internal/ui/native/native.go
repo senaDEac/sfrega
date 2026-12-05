@@ -1586,14 +1586,6 @@ func Run(p *player.Player, musicDirs []string) error {
 				if ui.ovlWin != nil {
 					ui.ovlWin.Invalidate()
 				}
-				// preview IPTV: repaint só quando chega frame novo —
-				// evita damage contínuo no Xorg/compositor
-				if ui.plVideo != nil && ui.plVideo.win != nil {
-					if seq := iptvPreviewSeq(); seq != 0 && seq != ui.plVideo.iptvDrawnSeq {
-						ui.plVideo.iptvDrawnSeq = seq
-						ui.plVideo.win.Invalidate()
-					}
-				}
 				if ui.updPhase != 0 && ui.winMenu != nil {
 					ui.winMenu.Invalidate()
 				}
@@ -1615,9 +1607,9 @@ func Run(p *player.Player, musicDirs []string) error {
 						pl.win.Invalidate()
 					}
 				}
-				// mantém o decoder de vídeo do preview IPTV alinhado ao
-				// canal tocando; no desktop o mpv assume o A/V (janela
-				// dedicada) e o preview interno fica desligado
+				// canal IPTV tocando: no desktop o mpv assume o A/V
+				// (janela dedicada); no Android com mpv instalado o
+				// intent abre o app. Sem mpv vale o PlayStream (só áudio)
 				if ui.plVideo != nil {
 					var u, cn string
 					if ch := ui.plVideo.iptvNowPlaying(); ch != nil {
@@ -1631,7 +1623,6 @@ func Run(p *player.Player, musicDirs []string) error {
 							mpvEnsure(u)
 						}
 						mpvSync(u)
-						iptvPreviewSync("")
 					} else if mpvAndroidAvail() {
 						// mpv-android instalado: mesmo esquema do desktop
 						// (sem stop remoto — o app mpv é quem manda)
@@ -1641,14 +1632,8 @@ func Run(p *player.Player, musicDirs []string) error {
 						} else {
 							mpvAndroidReset()
 						}
-						iptvPreviewSync("")
-					} else if ui.plVideo.win != nil && ui.plVideo.iptvBoxOn() {
-						iptvPreviewSync(u)
-					} else {
-						iptvPreviewSync("")
 					}
 				} else {
-					iptvPreviewSync("")
 					mpvSync("")
 				}
 				if ui.winMenu != nil {

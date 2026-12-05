@@ -267,7 +267,7 @@ func (pl *plw) layoutPL(gtx layout.Context) {
 		sDir = -1 // lista principal consome via ScrollBy (sinal oposto)
 	}
 	pl.plTouchScroll(gtx, &plTouchTag,
-		image.Rect(12, plTopH+16+pl.iptvPad(), winW-23, botY-3), sAcc, sDir)
+		image.Rect(12, plTopH+16, winW-23, botY-3), sAcc, sDir)
 	pl.plBottom(gtx, winW, winH, botY, tracks)
 	pl.plRadioPop(gtx, winW, winH)
 }
@@ -803,25 +803,6 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 	if pl.key == "pl" {
 		hidden[5] = true
 	}
-	// quadro do canal corrente (janela Video): faixa fixa acima dos
-	// botões GENEX, que descem junto via iptvPad; visível sempre que um
-	// canal estiver tocando, não importa o botão GENEX pressionado
-	if pl.iptvBoxOn() {
-		bw := pl.iptvVW
-		if bw <= 0 {
-			bw = 176
-		}
-		if bw > winW-41 {
-			bw = winW - 41
-		}
-		if bw < 88 {
-			bw = 88
-		}
-		boxR := R(14, plTopH+3, bw, pl.iptvBoxH())
-		pl.plIPTVNowBox(gtx, boxR)
-		pl.plIPTVResize(gtx, boxR, winW, botY)
-	}
-
 	vi := 0
 	for i, gb := range gbtns {
 		if hidden[i] {
@@ -829,7 +810,7 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 		}
 		bx := 14 + vi*47
 		vi++
-		dst := R(bx, plTopH+3+pl.iptvPad(), 45, 11)
+		dst := R(bx, plTopH+3, 45, 11)
 		// fundo branco; o sprite GENEX da skin fica por cima.
 		btnBg := color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
 		fillRect(gtx.Ops, dst, btnBg)
@@ -963,7 +944,7 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 				}
 			}
 		}
-		areaTop := plTopH + 16 + pl.iptvPad()
+		areaTop := plTopH + 16
 		avail := botY - 3 - areaTop
 		contentH := (len(genres) + expN) * plRowH
 		gH := contentH
@@ -1126,7 +1107,7 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 				}
 			}
 		}
-		areaTop := plTopH + 16 + pl.iptvPad() + genreH
+		areaTop := plTopH + 16 + genreH
 		avail := botY - 3 - areaTop
 		contentH := (len(artists) + expN) * plRowH
 		artistH = contentH
@@ -1285,7 +1266,7 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 				}
 			}
 		}
-		areaTop := plTopH + 16 + pl.iptvPad() + genreH
+		areaTop := plTopH + 16 + genreH
 		avail := botY - 3 - areaTop
 		contentH := (len(folders) + expN) * plRowH
 		folderH := contentH
@@ -1441,7 +1422,7 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 				}
 			}
 		}
-		areaTop := plTopH + 16 + pl.iptvPad() + genreH
+		areaTop := plTopH + 16 + genreH
 		avail := botY - 3 - areaTop
 		contentH := (len(albums) + expN) * plRowH
 		albumH := contentH
@@ -1577,7 +1558,7 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 	}
 
 	// fundo da lista
-	listR := image.Rect(12, plTopH+16+pl.iptvPad()+genreH+artistH, winW-23, botY-3)
+	listR := image.Rect(12, plTopH+16+genreH+artistH, winW-23, botY-3)
 	listBg := pl.plListBgColor()
 	if songsOn {
 		listBg = plBg

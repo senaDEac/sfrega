@@ -86,14 +86,6 @@ type plw struct {
 	iptvScroll    float32
 	iptvScrollAcc float32
 	iptvBtns      []uibtn
-	// quadro do canal corrente: tamanho configurável (orelha de resize)
-	iptvVW        int
-	iptvVH        int
-	iptvResize    uibtn
-	iptvResizeOn  bool
-	iptvResizeW0  int
-	iptvResizeH0  int
-	iptvDrawnSeq  uint64 // último seq de frame do preview já repintado
 
 	plScrollDragging bool
 	plScrollDragLast float32
@@ -201,8 +193,6 @@ type plState struct {
 	Radios       bool     `json:"radios"`
 	IPTV         bool     `json:"iptv"`
 	IPTVCat      string   `json:"iptvCat"`
-	IPTVBoxW     int      `json:"iptvBoxW"`
-	IPTVBoxH     int      `json:"iptvBoxH"`
 }
 
 // newPLW cria uma janela de playlist. A principal (key "pl") carrega o estado
@@ -462,8 +452,6 @@ func (pl *plw) saveJSON() {
 		Radios:       pl.showRadios,
 		IPTV:         pl.showIPTV,
 		IPTVCat:      pl.iptvCat,
-		IPTVBoxW:     pl.iptvVW,
-		IPTVBoxH:     pl.iptvVH,
 	}
 	b, err := json.MarshalIndent(&st, "", "  ")
 	if err != nil {
@@ -505,8 +493,6 @@ func (pl *plw) loadJSON() {
 	pl.showRadios = st.Radios && pl.key == "rd"
 	pl.showIPTV = st.IPTV && pl.key == "vd"
 	pl.iptvCat = st.IPTVCat
-	pl.iptvVW = st.IPTVBoxW
-	pl.iptvVH = st.IPTVBoxH
 	// BUSCA (GenSel 5) persiste a busca de estações junto — sem isso a
 	// janela Radio reabria com GenSel=5 mas radioSearch desligado e
 	// caía no placeholder "Man at Work"
