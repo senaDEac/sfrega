@@ -311,6 +311,106 @@ func (pl *plw) plIPTVView(gtx layout.Context, listR image.Rectangle) {
 	}
 }
 
+// ---- caixa de vídeo da janela Video (acima dos botões GENEX) ----
+// Fundo azul, borda branca, cantos arredondados; mostra o canal
+// corrente (logo/nome). Orelha de resize no canto dir. inferior —
+// mesmo gesto do favResize da janela Radio.
+
+// vdBoxOn: caixa visível sempre que a janela Video está aberta.
+func (pl *plw) vdBoxOn() bool { return pl.key == "vd" }
+
+// vdBoxH devolve a altura configurada da caixa (0 = padrão 80).
+func (pl *plw) vdBoxHeight() int {
+	if pl.vdBoxH > 0 {
+		return pl.vdBoxH
+	}
+	return 80
+}
+
+// vdPad devolve o espaço extra no topo da janela Video ocupado pela
+// caixa: GENEX, painéis e lista descem juntos.
+func (pl *plw) vdPad() int {
+	if pl.vdBoxOn() {
+		return pl.vdBoxHeight() + 4
+	}
+	return 0
+}
+
+// plVdBox desenha a caixa do canal corrente acima dos botões GENEX.
+func (pl *plw) plVdBox(gtx layout.Context, r image.Rectangle) {
+	blue := color.NRGBA{R: 0x1E, G: 0x3A, B: 0x8A, A: 0xFF}
+	white := color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
+	rrectFill(gtx, r, 8, blue)
+	rrectBorder(gtx, r, 8, 2, white)
+	ch := pl.iptvNowPlaying()
+	inner := r.Inset(6)
+	if ch == nil {
+		pl.ui.textAt(gtx, pl.ui.fontUI, unit.Sp(9), language.T("iptv.boxempty"),
+			colRadioDim, image.Pt(inner.Min.X+4, inner.Min.Y+4))
+		return
+	}
+	if ch.Logo != "" {
+		if img := radioIcon(radioStation{Icon: ch.Logo, Name: ch.Name}); img != nil {
+			blitFit(gtx, img, inner)
+		}
+	}
+	pl.ui.textAt(gtx, pl.ui.fontUI, unit.Sp(10), ch.Name, color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF},
+		image.Pt(inner.Min.X+4, inner.Min.Y+4))
+}
+
+// plVdBoxResize desenha a orelha de resize e registra o drag.
+func (pl *plw) plVdBoxResize(gtx layout.Context, boxR image.Rectangle, winW, botY int) {
+	tr := image.Rect(boxR.Max.X-16, boxR.Max.Y-16, boxR.Max.X-2, boxR.Max.Y-2)
+	fillRect(gtx.Ops, image.Rect(tr.Min.X, tr.Max.Y-1, tr.Max.X, tr.Max.Y), color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF})
+	fillRect(gtx.Ops, image.Rect(tr.Max.X-1, tr.Min.Y, tr.Max.X, tr.Max.Y), color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF})
+	for i := 0; i <= tr.Dx(); i++ {
+		y := tr.Max.Y - 1 - i
+		fillRect(gtx.Ops, image.Rect(tr.Min.X+i, y, tr.Min.X+i+1, y+1), color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF})
+	}
+	hr := image.Rect(boxR.Max.X-20, boxR.Max.Y-20, boxR.Max.X-1, boxR.Max.Y-1)
+	b := &pl.vdBoxResize
+	b.dragFn = func(dx, dy float32) {
+		if pl.win != nil {
+			pl.win.Invalidate()
+		}
+	}
+	pl.ui.button(gtx, b, hr, func(gtx layout.Context, down bool) {
+		if down {
+			fillRect(gtx.Ops, image.Rect(0, 0, hr.Dx(), hr.Dy()),
+				color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0x14})
+		}
+	})
+	if b.down && !pl.vdBoxResizeOn {
+		pl.vdBoxResizeOn = true
+		pl.vdBoxResizeW0, pl.vdBoxResizeH0 = boxR.Dx(), boxR.Dy()
+	}
+	if pl.vdBoxResizeOn {
+		nw := pl.vdBoxResizeW0 + int(b.dragDX)
+		nh := pl.vdBoxResizeH0 + int(b.dragDY)
+		if nw < 88 {
+			nw = 88
+		}
+		if nh < 44 {
+			nh = 44
+		}
+		if nw > winW-41 {
+			nw = winW - 41
+		}
+		if maxH := botY - plTopH - 53; nh > maxH {
+			nh = maxH
+		}
+		pl.vdBoxW, pl.vdBoxH = nw, nh
+	}
+	if b.released {
+		pl.vdBoxResizeOn = false
+		if b.moved {
+			pl.saveJSON()
+		}
+		b.moved = false
+		b.dragDX, b.dragDY = 0, 0
+	}
+}
+
 // iptvNowPlaying devolve o canal que está tocando: casa pela URL do
 // stream (StreamKey) e cai no nome (StreamTitle) se a URL não bater.
 func (pl *plw) iptvNowPlaying() *iptvChannel {

@@ -1689,6 +1689,11 @@ func rrectBorder(gtx layout.Context, r image.Rectangle, rad, w int, c color.NRGB
 	paint.FillShape(gtx.Ops, c, clip.Stroke{Path: spec, Width: float32(w)}.Op())
 }
 
+// rrectFill preenche um retângulo com cantos arredondados.
+func rrectFill(gtx layout.Context, r image.Rectangle, rad int, c color.NRGBA) {
+	paint.FillShape(gtx.Ops, c, clip.UniformRRect(r, rad).Op(gtx.Ops))
+}
+
 // vgradient preenche um retângulo com gradiente vertical.
 func vgradient(gtx layout.Context, r image.Rectangle, top, bot color.NRGBA) {
 	paint.LinearGradientOp{

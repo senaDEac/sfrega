@@ -73,3 +73,4 @@ iptv.channels=%d channels
 iptv.empty=no IPTV playlists found
 iptv.web=Web player
 iptv.webinfo=video in browser engine
+iptv.boxempty=sem canal tocando
