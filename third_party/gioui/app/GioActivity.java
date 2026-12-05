@@ -87,6 +87,15 @@ public final class GioActivity extends Activity {
 
 	@Override public void onDestroy() {
 		if (mpvPoller != null) mpvPoller.interrupt();
+		// app fechado (swipe away / finish): o overlay não pode ficar
+		// zumbi — remove as flags e o poller do OverlayService faz
+		// fade-out + stopSelf
+		try {
+			java.io.File d = Gio.dataDir(this);
+			new java.io.File(d, "ovl.flag").delete();
+			new java.io.File(d, "ovl.full").delete();
+			new java.io.File(d, "appfg.flag").delete();
+		} catch (Throwable ignored) {}
 		view.destroy();
 		super.onDestroy();
 	}

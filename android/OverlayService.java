@@ -89,6 +89,18 @@ public class OverlayService extends Service {
 		}
 	}
 
+	// swipe-away da task do app: a Activity pode nem chegar no onDestroy
+	// antes do processo virar zumbi — remove as flags aqui também; o
+	// poller faz fade-out e o stopSelf abaixo encerra o serviço.
+	@Override public void onTaskRemoved(Intent rootIntent) {
+		try {
+			new File(dataDir(), FLAG).delete();
+			new File(dataDir(), FULL).delete();
+		} catch (Throwable ignored) {}
+		stopSelf();
+		super.onTaskRemoved(rootIntent);
+	}
+
 	@Override public int onStartCommand(Intent intent, int flags, int startId) {
 		if (!canOverlay(this)) {
 			stopSelf();
