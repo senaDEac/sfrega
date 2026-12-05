@@ -24,7 +24,7 @@ mkdir -p "$WORK/src/org/gioui" "$WORK/classes" "$WORK/dex"
 # thread, surface translúcida etc.).
 GIO=third_party/gioui/app
 cp "$GIO/Gio.java" "$GIO/GioActivity.java" "$GIO/GioView.java" "$WORK/src/org/gioui/"
-cp android/OverlayService.java android/Ffmpeg.java "$WORK/src/org/gioui/"
+cp android/OverlayService.java android/Ffmpeg.java android/WebActivity.java "$WORK/src/org/gioui/"
 # SurfaceView translúcida: permite ver o wallpaper através da janela
 sed -i 's|setBackgroundColor(Color.argb(0, 0, 0, 0));|setBackgroundColor(Color.argb(0, 0, 0, 0));\n\t\tgetHolder().setFormat(android.graphics.PixelFormat.TRANSLUCENT);|' "$WORK/src/org/gioui/GioView.java"
 # GioView dentro de Service (overlay): os casts para Activity quebrariam — guarda instanceof
@@ -453,6 +453,9 @@ cat > "$WORK/AndroidManifest.xml" <<'MANIFEST'
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <activity android:name="org.gioui.WebActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode|smallestScreenSize|density|fontScale|locale|layoutDirection"/>
         <service android:name="org.gioui.OverlayService" android:exported="false"
             android:foregroundServiceType="mediaPlayback"/>
     </application>

@@ -20,6 +20,7 @@ public final class GioActivity extends Activity {
 	// Go se o app está instalado (re-checa a cada ~20s).
 	private Thread mpvPoller;
 	private volatile long lastMpvMtime;
+	private volatile long lastWebMtime;
 	private int mpvPollCount;
 	private volatile boolean mpvAvail;
 
@@ -54,6 +55,22 @@ public final class GioActivity extends Activity {
 								mi.setClassName("is.xyz.mpv", "is.xyz.mpv.MPVActivity");
 								mi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 								startActivity(mi);
+							} catch (Throwable ignored) {}
+						}});
+					}
+				}
+				java.io.File wr = new java.io.File(dir, "webview.req");
+				if (wr.exists() && wr.lastModified() != lastWebMtime) {
+					lastWebMtime = wr.lastModified();
+					String wurl = new String(java.nio.file.Files.readAllBytes(
+						wr.toPath()), "UTF-8").trim();
+					if (!wurl.isEmpty()) {
+						final String wu = wurl;
+						runOnUiThread(new Runnable() { @Override public void run() {
+							try {
+								Intent wi = new Intent(GioActivity.this, WebActivity.class);
+								wi.putExtra("url", wu);
+								startActivity(wi);
 							} catch (Throwable ignored) {}
 						}});
 					}

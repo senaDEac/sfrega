@@ -161,6 +161,24 @@ func mpvAndroidPlay(url string) {
 // canal precisa disparar o intent de novo).
 func mpvAndroidReset() { mpvAndroidLast = "" }
 
+// ---- player web (WebActivity no Android / navegador no desktop) ----
+// O site iptv.studioiconplace.com roda hls.js dentro do Chromium —
+// decode de vídeo por hardware sem o custo do pipeline ffmpeg→RGBA.
+
+const webPlayerURL = "https://iptv.studioiconplace.com/"
+
+// openWebPlayer abre o player web: no Android grava webview.req (a
+// GioActivity dispara a WebActivity); no desktop abre no navegador.
+func openWebPlayer() {
+	if runtime.GOOS == "android" {
+		if p := mpvDataPath("webview.req"); p != "" {
+			_ = os.WriteFile(p, []byte(webPlayerURL), 0o644)
+		}
+		return
+	}
+	_ = exec.Command("xdg-open", webPlayerURL).Start()
+}
+
 // playIPTVChannel toca um canal: no desktop o mpv assume A/V (janela
 // dedicada); no Android com mpv instalado dispara intent p/ o app;
 // sem mpv segue o PlayStream + preview interno.

@@ -71,3 +71,5 @@ pl.btn.tvs=TV
 iptv.cats=Categories
 iptv.channels=%d channels
 iptv.empty=no IPTV playlists found
+iptv.web=Web player
+iptv.webinfo=video in browser engine

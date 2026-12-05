@@ -172,11 +172,13 @@ func (pl *plw) plIPTVView(gtx layout.Context, listR image.Rectangle) {
 	// itens visíveis: na visão de categoria a 1ª linha é "voltar"
 	type item struct {
 		back bool
+		web  bool
 		cat  *iptvCategory
 		ch   *iptvChannel
 	}
 	var items []item
 	if pl.iptvCat == "" {
+		items = append(items, item{web: true})
 		for i := range cats {
 			items = append(items, item{cat: &cats[i]})
 		}
@@ -240,6 +242,9 @@ func (pl *plw) plIPTVView(gtx layout.Context, listR image.Rectangle) {
 		playing := false
 		if it.back {
 			name = "« " + language.T("iptv.cats")
+		} else if it.web {
+			name = language.T("iptv.web")
+			info = language.T("iptv.webinfo")
 		} else if it.cat != nil {
 			name = it.cat.Name
 			logo = iptvLogoOf(it.cat)
@@ -291,6 +296,9 @@ func (pl *plw) plIPTVView(gtx layout.Context, listR image.Rectangle) {
 				pl.iptvCat = ""
 				pl.iptvScroll = 0
 				pl.saveJSON()
+			} else if it.web {
+				b.lastClick = time.Time{}
+				openWebPlayer()
 			} else if it.cat != nil && !dbl {
 				pl.iptvCat = it.cat.Name
 				pl.iptvScroll = 0
