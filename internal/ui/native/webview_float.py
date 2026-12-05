@@ -33,49 +33,6 @@ except Exception:
 web = WebKit2.WebView()
 web.get_settings().set_enable_developer_extras(True)
 win.add(web)
-
-# Moldura "quadro" com sprites PLEDIT — por ora só a linha superior
-# (cantos fixos + preenchimento elástico que estica no resize).
-JS = r"""
-(function () {
-  if (window.__sfregaQuadro) return;
-  window.__sfregaQuadro = 1;
-  var A = 'https://iptv.studioiconplace.com/assets/sfrega/';
-  function build() {
-    if (!document.body || document.getElementById('sfQuadroTop')) return;
-    var css =
-      '#sfQuadroTop{position:fixed;top:0;left:0;right:0;height:15px;z-index:2147483647;' +
-      'display:flex;pointer-events:none}' +
-      '.sfq{height:15px;background-repeat:no-repeat}' +
-      '#sfqTl{width:7px;background-image:url(' + A + 'q_tl.png);background-size:100% 100%}' +
-      '#sfqT2{width:5px;background-image:url(' + A + 'q_t2.png);background-size:100% 100%}' +
-      '#sfqT3{width:51px;background-image:url(' + A + 'q_t3.png);background-size:100% 100%}' +
-      '#sfqFill{flex:1;background-image:url(' + A + 'q_fill.png);background-size:100% 100%}' +
-      '#sfqTr{width:23px;background-image:url(' + A + 'q_tr.png);background-size:100% 100%}';
-    var st = document.createElement('style');
-    st.textContent = css;
-    document.head.appendChild(st);
-    var q = document.createElement('div');
-    q.id = 'sfQuadroTop';
-    q.innerHTML =
-      '<div class="sfq" id="sfqTl"></div><div class="sfq" id="sfqT2"></div>' +
-      '<div class="sfq" id="sfqT3"></div><div class="sfq" id="sfqFill"></div>' +
-      '<div class="sfq" id="sfqTr"></div>';
-    document.body.appendChild(q);
-  }
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', build);
-  } else {
-    build();
-  }
-})();
-"""
-
-um = web.get_user_content_manager()
-um.add_script(WebKit2.UserScript.new(
-    JS, WebKit2.UserContentInjectedFrames.TOP_FRAME,
-    WebKit2.UserScriptInjectionTime.START, None, None))
-
 web.load_uri(url)
 
 last = ""
