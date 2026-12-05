@@ -1607,35 +1607,8 @@ func Run(p *player.Player, musicDirs []string) error {
 						pl.win.Invalidate()
 					}
 				}
-				// canal IPTV tocando: no desktop o mpv assume o A/V
-				// (janela dedicada); no Android com mpv instalado o
-				// intent abre o app. Sem mpv vale o PlayStream (só áudio)
-				if ui.plVideo != nil {
-					var u, cn string
-					if ch := ui.plVideo.iptvNowPlaying(); ch != nil {
-						u, cn = ch.URL, ch.Name
-					}
-					if mpvUsable() {
-						// stream IPTV retomado via PlayStream (boot):
-						// converte p/ saída mpv uma única vez
-						if u != "" && ui.p.Playing() {
-							ui.p.SetStreamInfo(cn, u)
-							mpvEnsure(u)
-						}
-						mpvSync(u)
-					} else if mpvAndroidAvail() {
-						// mpv-android instalado: mesmo esquema do desktop
-						// (sem stop remoto — o app mpv é quem manda)
-						if u != "" && ui.p.Playing() {
-							ui.p.SetStreamInfo(cn, u)
-							mpvAndroidPlay(u)
-						} else {
-							mpvAndroidReset()
-						}
-					}
-				} else {
-					mpvSync("")
-				}
+				// stream IPTV retomado no boot volta a tocar pelo
+				// PlayStream normal — sem janela externa
 				if ui.winMenu != nil {
 					ui.winMenu.Invalidate()
 				}

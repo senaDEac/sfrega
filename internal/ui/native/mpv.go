@@ -179,19 +179,7 @@ func openWebPlayer() {
 	_ = exec.Command("xdg-open", webPlayerURL).Start()
 }
 
-// playIPTVChannel toca um canal: no desktop o mpv assume A/V (janela
-// dedicada); no Android com mpv instalado dispara intent p/ o app;
-// sem mpv segue o PlayStream + preview interno.
+// playIPTVChannel toca um canal IPTV direto no player interno.
 func playIPTVChannel(pl *plw, name, url string) {
-	if mpvUsable() {
-		pl.ui.p.SetStreamInfo(name, url)
-		mpvEnsure(url)
-		return
-	}
-	if mpvAndroidAvail() {
-		pl.ui.p.SetStreamInfo(name, url)
-		mpvAndroidPlay(url)
-		return
-	}
 	_ = pl.ui.p.PlayStream(name, url)
 }
