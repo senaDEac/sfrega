@@ -45,13 +45,25 @@ func wvEnsureFiles() bool {
 	return true
 }
 
-// webviewURL: conteúdo da janela Video — por ora só a letra "A"
-// (teste local, sem conteúdo remoto).
+// webviewURL: conteúdo da janela Video — HTML básico com Bootstrap
+// e tabela 3x3 numerada (teste local, sem conteúdo remoto próprio).
 func webviewURL() string {
-	return "data:text/html," +
-		"%3Chtml%3E%3Cbody%20style%3D%27margin%3A0%3Bheight%3A100vh%3B" +
-		"display%3Aflex%3Balign-items%3Acenter%3Bjustify-content%3Acenter%3B" +
-		"font-size%3A120px%27%3EA%3C/body%3E%3C/html%3E"
+	return "data:text/html;charset=utf-8," +
+		"%3C%21doctype%20html%3E%0A%3Chtml%20lang%3D%22pt-br%22%3E%0A%3Chead%3E%0A" +
+		"%3Cmeta%20charset%3D%22utf-8%22%3E%0A" +
+		"%3Cmeta%20name%3D%22viewport%22%20content%3D%22width%3Ddevice-width%2C%20initial-scale%3D1%22%3E%0A" +
+		"%3Clink%20href%3D%22https%3A%2F%2Fcdn.jsdelivr.net%2Fnpm%2Fbootstrap%405.3.3%2Fdist%2Fcss%2Fbootstrap.min.css%22%20rel%3D%22stylesheet%22%3E%0A" +
+		"%3Ctitle%3EVideo%3C%2Ftitle%3E%0A%3Cstyle%3E%0A" +
+		"table%20%7B%20border-collapse%3A%20collapse%3B%20width%3A%20100%25%3B%20height%3A%20100%25%3B%20%7D%0A" +
+		"td%20%7B%20border%3A%202px%20solid%20red%3B%20text-align%3A%20center%3B%20font-size%3A%202rem%3B%20%7D%0A" +
+		"%3C%2Fstyle%3E%0A%3C%2Fhead%3E%0A%3Cbody%20class%3D%22p-2%22%3E%0A" +
+		"%3Ctable%20class%3D%22table%20table-bordered%22%3E%0A" +
+		"%3Ctr%3E%3Ctd%3E1%3C%2Ftd%3E%3Ctd%3E2%3C%2Ftd%3E%3Ctd%3E3%3C%2Ftd%3E%3C%2Ftr%3E%0A" +
+		"%3Ctr%3E%3Ctd%3E4%3C%2Ftd%3E%3Ctd%3E5%3C%2Ftd%3E%3Ctd%3E6%3C%2Ftd%3E%3C%2Ftr%3E%0A" +
+		"%3Ctr%3E%3Ctd%3E7%3C%2Ftd%3E%3Ctd%3E8%3C%2Ftd%3E%3Ctd%3E9%3C%2Ftd%3E%3C%2Ftr%3E%0A" +
+		"%3C%2Ftable%3E%0A" +
+		"%3Cscript%20src%3D%22https%3A%2F%2Fcdn.jsdelivr.net%2Fnpm%2Fbootstrap%405.3.3%2Fdist%2Fjs%2Fbootstrap.bundle.min.js%22%3E%3C%2Fscript%3E%0A" +
+		"%3C%2Fbody%3E%0A%3C%2Fhtml%3E"
 }
 
 // webviewSync mantém a janela webview de acordo com plVideo.plOpen.
