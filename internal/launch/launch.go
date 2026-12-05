@@ -88,20 +88,29 @@ func Prepare(args []string) (*player.Player, []string, error) {
 		p.SetTracks(tracks)
 	}
 	if !streamResumed && len(tracks) > 0 {
-		var last, fracStr string
+		var last, fracStr, state string
 		if b, err := os.ReadFile(filepath.Join(filepath.Dir(player.PlaylistFilePath()), "resume.txt")); err == nil {
 			lines := strings.Split(strings.TrimSpace(string(b)), "\n")
 			last = strings.TrimSpace(lines[0])
 			if len(lines) > 1 {
 				fracStr = strings.TrimSpace(lines[1])
 			}
+			if len(lines) > 2 {
+				state = strings.TrimSpace(lines[2])
+			}
 		}
 		found := false
 		frac, _ := strconv.ParseFloat(fracStr, 64)
 		for i, t := range tracks {
 			if t == last {
+				found = true
 				// falha de decode não é fatal: segue sem retomar
 				_ = p.PlayIndex(i)
+				if state == "0" {
+					// sessão fechou parada: deixa a faixa carregada
+					// e pausada — o Play retoma do ponto salvo
+					p.Pause()
+				}
 				if frac > 0 {
 					go func() {
 						for try := 0; try < 150; try++ {
@@ -115,11 +124,10 @@ func Prepare(args []string) (*player.Player, []string, error) {
 						}
 					}()
 				}
-				found = true
 				break
 			}
 		}
-		if !found {
+		if !found && state != "0" {
 			_ = p.Play()
 		}
 	}

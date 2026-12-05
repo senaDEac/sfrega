@@ -680,12 +680,19 @@ func (p *Player) saveResume() {
 		return
 	}
 	data := p.tracks[p.index]
+	frac := 0.0
 	if p.dec != nil {
 		if dur := p.durationFrames(data); dur > 0 {
-			if frac := float64(p.playedFrames(p.dec.SampleRate(), p.dec.Channels())) / float64(dur); frac > 0.001 {
-				data += "\n" + strconv.FormatFloat(frac, 'g', -1, 64)
-			}
+			frac = float64(p.playedFrames(p.dec.SampleRate(), p.dec.Channels())) / float64(dur)
 		}
+	}
+	// 2ª linha: fração da faixa; 3ª: estado no fechamento
+	// ("1" tocando / "0" parado) — define se o boot retoma ou não
+	data += "\n" + strconv.FormatFloat(frac, 'g', -1, 64)
+	if p.playing.Load() {
+		data += "\n1"
+	} else {
+		data += "\n0"
 	}
 	p.mu.Unlock()
 	_ = os.WriteFile(p.resumePath(), []byte(data), 0o644)
