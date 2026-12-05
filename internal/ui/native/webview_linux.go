@@ -37,10 +37,10 @@ func wvPaths() (script, conf, geom string) {
 
 func wvEnsureFiles() bool {
 	script, _, _ := wvPaths()
-	if _, err := os.Stat(script); err != nil {
-		if err := os.WriteFile(script, []byte(webviewPY), 0o755); err != nil {
-			return false
-		}
+	// regrava sempre: o embed muda entre versões e o /tmp pode ter
+	// ficado com script velho
+	if err := os.WriteFile(script, []byte(webviewPY), 0o755); err != nil {
+		return false
 	}
 	return true
 }

@@ -59,6 +59,10 @@ def save_geom():
 def poll():
     global last, ticks, last_geom
     ticks += 1
+    # órfão: o sfrega morreu (signal/kill) sem remover o conf
+    if os.getppid() == 1:
+        Gtk.main_quit()
+        return False
     try:
         with open(conf, "r") as f:
             u = f.read().strip()

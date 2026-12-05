@@ -1339,6 +1339,9 @@ func loadFonts() ([]text.FontFace, error) {
 
 // Run inicia a aplicação nativa.
 func Run(p *player.Player, musicDirs []string) error {
+	// qualquer saída (janela fechada, erro, panic recuperado) derruba
+	// a webview junto — sem isso ela ficava órfã
+	defer webviewStop()
 	skin, err := skins.Default()
 	if err != nil {
 		return err
