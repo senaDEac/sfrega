@@ -32,7 +32,7 @@ public class WebActivity extends Activity {
 		setContentView(web);
 		String url = getIntent().getStringExtra("url");
 		if (url == null || url.isEmpty()) {
-			url = "https://iptv.studioiconplace.com/index-on.html";
+			url = "https://iptv.studioiconplace.com/";
 		}
 		web.loadUrl(url);
 	}

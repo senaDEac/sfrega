@@ -165,7 +165,7 @@ func mpvAndroidReset() { mpvAndroidLast = "" }
 // O site iptv.studioiconplace.com roda hls.js dentro do Chromium —
 // decode de vídeo por hardware sem o custo do pipeline ffmpeg→RGBA.
 
-const webPlayerURL = "https://iptv.studioiconplace.com/index-on.html"
+const webPlayerURL = "https://iptv.studioiconplace.com/"
 
 // openWebPlayer abre o player web: no Android grava webview.req (a
 // GioActivity dispara a WebActivity); no desktop abre no navegador.
