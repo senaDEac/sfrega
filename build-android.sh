@@ -438,6 +438,9 @@ cat > "$WORK/AndroidManifest.xml" <<'MANIFEST'
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <queries>
+        <package android:name="is.xyz.mpv"/>
+    </queries>
     <application android:label="sfrega" android:icon="@mipmap/ic_launcher"
         android:extractNativeLibs="true"
         android:theme="@style/SfregaTheme" android:debuggable="true">
