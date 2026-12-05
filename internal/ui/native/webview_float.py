@@ -4,6 +4,7 @@
 # ("x y w h url" em pixels de tela). Se o conf sumir ou ficar
 # ilegivel, a janela se fecha. Escape / Ctrl+W / Ctrl+Q fecham.
 import os
+import subprocess
 import sys
 
 import gi
@@ -16,7 +17,7 @@ from gi.repository import Gdk, GLib, Gtk, WebKit2  # noqa: E402
 conf = sys.argv[1]
 url = sys.argv[2]
 
-win = Gtk.Window(title="sfrega")
+win = Gtk.Window(title="sfrega-web")
 win.set_decorated(False)
 win.set_keep_above(True)
 win.set_skip_taskbar_hint(True)
@@ -28,10 +29,12 @@ win.add(web)
 web.load_uri(url)
 
 last = ""
+ticks = 0
 
 
 def poll():
-    global last
+    global last, ticks
+    ticks += 1
     try:
         with open(conf, "r") as f:
             parts = f.read().split()
@@ -47,6 +50,18 @@ def poll():
         web.load_uri(u)
     win.move(x, y)
     win.resize(max(w, 60), max(h, 40))
+    # as janelas do sfrega tambem sao always-on-top: re-ergue a
+    # webview periodicamente p/ ficar acima da janela Video
+    if ticks % 4 == 0:
+        try:
+            subprocess.run(
+                ["xdotool", "search", "--name", "^sfrega-web$", "windowraise"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=2,
+            )
+        except Exception:
+            pass
     return True
 
 
