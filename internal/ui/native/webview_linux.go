@@ -45,8 +45,14 @@ func wvEnsureFiles() bool {
 	return true
 }
 
-// webviewURL: conteúdo da janela Video — o player IPTV do site.
-func webviewURL() string { return "https://iptv.studioiconplace.com/" }
+// webviewURL: conteúdo da janela Video — por ora só a letra "A"
+// (teste local, sem conteúdo remoto).
+func webviewURL() string {
+	return "data:text/html," +
+		"%3Chtml%3E%3Cbody%20style%3D%27margin%3A0%3Bheight%3A100vh%3B" +
+		"display%3Aflex%3Balign-items%3Acenter%3Bjustify-content%3Acenter%3B" +
+		"font-size%3A120px%27%3EA%3C/body%3E%3C/html%3E"
+}
 
 // webviewSync mantém a janela webview de acordo com plVideo.plOpen.
 // Chamada no ticker do loop principal (com ui.mu preso).
