@@ -35,6 +35,32 @@ web.get_settings().set_enable_developer_extras(True)
 win.add(web)
 web.load_uri(url)
 
+# ponte JS -> Python: a página manda "r<dx>,<dy>" ao arrastar o
+# triângulo de resize; redimensiona a janela GTK
+ucm = web.get_user_content_manager()
+ucm.register_script_message_handler("sfrega")
+
+
+def on_msg(_w, msg):
+    try:
+        s = msg.to_string()
+    except Exception:
+        try:
+            s = msg.get_js_value().to_string()
+        except Exception:
+            return
+    if not s.startswith("r"):
+        return
+    try:
+        dx, dy = (int(v) for v in s[1:].split(","))
+    except Exception:
+        return
+    w, h = win.get_size()
+    win.resize(max(220, w + dx), max(140, h + dy))
+
+
+web.connect("user-message-received", on_msg)
+
 last = ""
 ticks = 0
 last_geom = ""
