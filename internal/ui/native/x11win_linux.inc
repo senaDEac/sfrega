@@ -666,4 +666,30 @@ void sfrega_geo_restore(void)
     XFlush(dpy);
 }
 
+/* Posição na raiz + tamanho de uma janela nossa (para posicionar a
+   janela webview flutuante sobre a caixa de vídeo). */
+int sfrega_geo_get(const char *name, int *x, int *y, int *w, int *h)
+{
+    if (!g_dpy)
+        g_dpy = open_display();
+    if (!g_dpy)
+        return 0;
+    Display *dpy = g_dpy;
+    Atom ncl = XInternAtom(dpy, "_NET_CLIENT_LIST", False);
+    Atom nwn = XInternAtom(dpy, "_NET_WM_NAME", False);
+    Atom u8 = XInternAtom(dpy, "UTF8_STRING", False);
+    Window win = find_by_name(dpy, name, ncl, nwn, u8);
+    if (win == None)
+        return 0;
+    XWindowAttributes attr;
+    if (!XGetWindowAttributes(dpy, win, &attr))
+        return 0;
+    Window junk;
+    if (!XTranslateCoordinates(dpy, win, DefaultRootWindow(dpy), 0, 0, x, y, &junk))
+        return 0;
+    *w = attr.width;
+    *h = attr.height;
+    return 1;
+}
+
 #endif /* !__ANDROID__ */

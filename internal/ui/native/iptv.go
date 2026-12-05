@@ -342,20 +342,6 @@ func (pl *plw) plVdBox(gtx layout.Context, r image.Rectangle) {
 	white := color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
 	rrectFill(gtx, r, 8, blue)
 	rrectBorder(gtx, r, 8, 2, white)
-	ch := pl.iptvNowPlaying()
-	inner := r.Inset(6)
-	if ch == nil {
-		pl.ui.textAt(gtx, pl.ui.fontUI, unit.Sp(9), language.T("iptv.boxempty"),
-			colRadioDim, image.Pt(inner.Min.X+4, inner.Min.Y+4))
-		return
-	}
-	if ch.Logo != "" {
-		if img := radioIcon(radioStation{Icon: ch.Logo, Name: ch.Name}); img != nil {
-			blitFit(gtx, img, inner)
-		}
-	}
-	pl.ui.textAt(gtx, pl.ui.fontUI, unit.Sp(10), ch.Name, color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF},
-		image.Pt(inner.Min.X+4, inner.Min.Y+4))
 }
 
 // plVdBoxResize desenha a orelha de resize e registra o drag.

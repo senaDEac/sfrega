@@ -112,3 +112,16 @@ func wmBelow(name, ref string, gap int) bool {
 	defer C.free(unsafe.Pointer(cr))
 	return C.sfrega_below(cn, cr, C.int(gap)) != 0
 }
+
+// wmGeo devolve posição na raiz e tamanho (px) de uma janela nossa.
+func wmGeo(name string) (x, y, w, h int, ok bool) {
+	wmMu.Lock()
+	defer wmMu.Unlock()
+	cs := C.CString(name)
+	defer C.free(unsafe.Pointer(cs))
+	var cx, cy, cw, ch C.int
+	if C.sfrega_geo_get(cs, &cx, &cy, &cw, &ch) == 0 {
+		return 0, 0, 0, 0, false
+	}
+	return int(cx), int(cy), int(cw), int(ch), true
+}

@@ -90,6 +90,7 @@ type plw struct {
 	// configurável pela orelha de resize (cantos dir., persistido)
 	vdBoxW        int
 	vdBoxH        int
+	vdBoxRect     image.Rectangle // último retângulo lógico desenhado (p/ webview)
 	vdBoxResize   uibtn
 	vdBoxResizeOn bool
 	vdBoxResizeW0 int

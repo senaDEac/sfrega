@@ -817,6 +817,7 @@ func (pl *plw) plMiddle(gtx layout.Context, winW, winH, botY int, tracks []strin
 			bw = 88
 		}
 		boxR := R(14, plTopH+3, bw, pl.vdBoxHeight())
+		pl.vdBoxRect = boxR
 		pl.plVdBox(gtx, boxR)
 		pl.plVdBoxResize(gtx, boxR, winW, botY)
 	}

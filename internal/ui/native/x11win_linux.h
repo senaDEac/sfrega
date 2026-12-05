@@ -13,5 +13,6 @@ void sfrega_resize_w_drag(const char *name, int w0, int h0, int minw);
 int sfrega_ontop(const char *name, int on);
 int sfrega_center(const char *name);
 int sfrega_below(const char *name, const char *ref, int gap);
+int sfrega_geo_get(const char *name, int *x, int *y, int *w, int *h);
 
 #endif

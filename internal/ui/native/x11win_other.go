@@ -14,3 +14,4 @@ func wmResizeWDrag(string, int, int, int)     {}
 func wmOntop(string, bool) bool               { return false }
 func wmCenter(string) bool                    { return false }
 func wmBelow(string, string, int) bool        { return false }
+func wmGeo(string) (int, int, int, int, bool) { return 0, 0, 0, 0, false }

@@ -274,7 +274,7 @@ type uiState struct {
 	// variante do analisador de espectro (~/.local/share/sfrega/spectrum)
 	spec      *spectrum.Spec
 	specName  string
-	specSens  sync.Map // chave "spec|path" -> float32 (0..1; 0.5 = padrão)
+	specSens  sync.Map  // chave "spec|path" -> float32 (0..1; 0.5 = padrão)
 	sensFadeT time.Time // fim do último drag do slider de sensibilidade
 	balFadeT  time.Time // fim do último drag do slider de velocidade
 	specPeaks [spectrum.Bands]float32
@@ -1586,6 +1586,7 @@ func Run(p *player.Player, musicDirs []string) error {
 				if ui.ovlWin != nil {
 					ui.ovlWin.Invalidate()
 				}
+				webviewSync(ui.plVideo)
 				if ui.updPhase != 0 && ui.winMenu != nil {
 					ui.winMenu.Invalidate()
 				}
@@ -1625,6 +1626,7 @@ func Run(p *player.Player, musicDirs []string) error {
 		switch e := ui.winMain.Event().(type) {
 		case app.DestroyEvent:
 			wmSaveGeometry()
+			webviewStop()
 			return e.Err
 		case app.FrameEvent:
 			// comandos vindos do overlay (Android): executa no loop principal
