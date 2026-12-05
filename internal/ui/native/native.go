@@ -1638,6 +1638,8 @@ func Run(p *player.Player, musicDirs []string) error {
 						if u != "" && ui.p.Playing() {
 							ui.p.SetStreamInfo(cn, u)
 							mpvAndroidPlay(u)
+						} else {
+							mpvAndroidReset()
 						}
 						iptvPreviewSync("")
 					} else if ui.plVideo.win != nil && ui.plVideo.iptvBoxOn() {

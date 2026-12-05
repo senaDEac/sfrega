@@ -144,12 +144,22 @@ func mpvAndroidAvail() bool {
 	return err == nil && strings.TrimSpace(string(b)) == "1"
 }
 
+var mpvAndroidLast string // url já despachada p/ o mpv-android (dedup)
+
 // mpvAndroidPlay pede ao OverlayService que abra a url no mpv.
 func mpvAndroidPlay(url string) {
+	if url == "" || url == mpvAndroidLast {
+		return
+	}
+	mpvAndroidLast = url
 	if p := mpvDataPath("mpvreq.txt"); p != "" {
 		_ = os.WriteFile(p, []byte(url), 0o644)
 	}
 }
+
+// mpvAndroidReset zera o dedup quando nada está tocando (re-play do mesmo
+// canal precisa disparar o intent de novo).
+func mpvAndroidReset() { mpvAndroidLast = "" }
 
 // playIPTVChannel toca um canal: no desktop o mpv assume A/V (janela
 // dedicada); no Android com mpv instalado dispara intent p/ o app;
