@@ -1,62 +1,192 @@
 <!doctype html>
 <html lang="pt-br">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-<title>Video</title>
-<style>
-table { border-collapse: collapse; width: 100%; height: 100%; table-layout: fixed; outline: 2px solid #fff; }
-#rz { position: fixed; right: 0; bottom: 0; width: 18px; height: 18px; z-index: 10; cursor: nwse-resize; }
-#rz::before { content: ""; position: absolute; inset: 0; background: #fff; clip-path: polygon(100% 0, 100% 100%, 0 100%); }
-tr.top { height: 16px; }
-tr.mid { height: auto; }
-tr.bot { height: 6px; }
-td { text-align: center; font-size: 10px; background-repeat: no-repeat; background-size: 100% 100%; overflow: hidden; border: 2px solid red; }
-.k1  { background-image: url("https://iptv.studioiconplace.com/assets/sfrega/q_c1.png"); }
-.k2a { background-image: url("https://iptv.studioiconplace.com/assets/sfrega/q_2a.png"); }
-.k2b { background-image: url("https://iptv.studioiconplace.com/assets/sfrega/q_2b.png"); }
-.k2c { background-image: url("https://iptv.studioiconplace.com/assets/sfrega/q_2c.png"); }
-.k3  { background-image: url("https://iptv.studioiconplace.com/assets/sfrega/q_3.png"); }
-.k4  { background-image: url("https://iptv.studioiconplace.com/assets/sfrega/q_4.png"); }
-.k5  { background-image: url("https://iptv.studioiconplace.com/assets/sfrega/q_px.png"); }
-.k6  { background-image: url("https://iptv.studioiconplace.com/assets/sfrega/q_6.png"); }
-.k7  { background-image: url("https://iptv.studioiconplace.com/assets/sfrega/q_7.png"); }
-.k8  { background-image: url("https://iptv.studioiconplace.com/assets/sfrega/q_8.png"); }
-.k9  { background-image: url("https://iptv.studioiconplace.com/assets/sfrega/q_9.png"); }
-</style>
-</head>
-<body class="p-0">
-<table>
-<colgroup>
-<col style="width:11px"><col style="width:8px"><col style="width:6px"><col style="width:52px"><col><col style="width:24px"><col style="width:19px">
-</colgroup>
-<tr class="top">
-<td class="k4" rowspan="3">4</td>
-<td class="k1">1</td><td class="k2a">2a</td><td class="k2b">2b</td><td class="k2c">2c</td><td class="k3">3</td>
-<td class="k6" rowspan="3">6</td>
-</tr>
-<tr class="mid"><td class="k5" colspan="5">5</td></tr>
-<tr class="bot"><td class="k7">7</td><td class="k8" colspan="3">8</td><td class="k9">9</td></tr>
-</table>
-<div id="rz"></div>
-<script>
-(function () {
-  var h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.sfrega;
-  if (!h) return;
-  var rz = document.getElementById('rz'), drag = false, lx = 0, ly = 0;
-  rz.addEventListener('mousedown', function (e) {
-    drag = true; lx = e.clientX; ly = e.clientY; e.preventDefault();
-  });
-  window.addEventListener('mousemove', function (e) {
-    if (!drag) return;
-    var dx = e.clientX - lx, dy = e.clientY - ly;
-    lx = e.clientX; ly = e.clientY;
-    h.postMessage('r' + dx + ',' + dy);
-  });
-  window.addEventListener('mouseup', function () { drag = false; });
-})();
-</script>
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link
+      href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+      rel="stylesheet"
+    />
+    <title>Video</title>
+    <style>
+      @base: "https://iptv.studioiconplace.com/assets/sfrega";
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        height: 100%;
+        table-layout: fixed;
+      }
+      td {
+        text-align: center;
+        font-size: 1.5rem;
+        background-repeat: no-repeat;
+        background-size: 100% 100%;
+      }
+      .k1 {
+        background-image: url("https://iptv.studioiconplace.com/assets/sfrega/q_c1.png");
+      }
+      .k2a {
+        background-image: url("https://iptv.studioiconplace.com/assets/sfrega/q_2a.png");
+      }
+      .k2b {
+        background-image: url("https://iptv.studioiconplace.com/assets/sfrega/q_2b.png");
+      }
+      .k2c {
+        background-image: url("https://iptv.studioiconplace.com/assets/sfrega/q_2c.png");
+      }
+      .k3 {
+        background-image: url("https://iptv.studioiconplace.com/assets/sfrega/q_3.png");
+      }
+      .k4 {
+        background-image: url("https://iptv.studioiconplace.com/assets/sfrega/q_4.png");
+      }
+      .k5 {
+        background-image: url("https://iptv.studioiconplace.com/assets/sfrega/q_px.png");
+      }
+      .k6 {
+        background-image: url("https://iptv.studioiconplace.com/assets/sfrega/q_6.png");
+      }
+      .k7 {
+        background-image: url("https://iptv.studioiconplace.com/assets/sfrega/q_7.png");
+      }
+      .k8 {
+        background-image: url("https://iptv.studioiconplace.com/assets/sfrega/q_8.png");
+      }
+      .k9 {
+        background-image: url("https://iptv.studioiconplace.com/assets/sfrega/q_9.png");
+      }
+    </style>
+  </head>
+  <body class="p-0">
+    <table>
+      <tr>
+        <td class="k1">1</td>
+        <td class="k2a">2a</td>
+        <td class="k2b">2b</td>
+        <td class="k2c">2c</td>
+        <td class="k3">3</td>
+      </tr>
+      <tr>
+        <td class="k4">4</td>
+        <td class="k5" colspan="3">5</td>
+        <td class="k6">6</td>
+      </tr>
+      <tr>
+        <td class="k7">7</td>
+        <td class="k8" colspan="3">8</td>
+        <td class="k9">9</td>
+      </tr>
+    </table>
+
+    <style>
+      body {
+        padding: 20px;
+        background: #222;
+      }
+
+      .sprite-grid {
+        display: grid;
+        grid-template-columns: 8px 6px 52px 1fr 24px;
+        grid-template-rows: 16px 1fr 6px;
+        width: 100%;
+        min-height: 120px;
+        overflow: hidden;
+      }
+
+      .cell {
+        background-image: url("/img/teste.png");
+        background-repeat: no-repeat;
+        image-rendering: pixelated;
+        min-width: 0;
+        min-height: 0;
+      }
+
+      /* Linha 1 */
+
+      .c1 {
+        background-position: 0px 0px;
+      }
+
+      .c2a {
+        background-position: -26px 0px;
+      }
+
+      .c2b {
+        background-position: -73px 0px;
+      }
+
+      .c2c {
+        background-position: -125px 0px;
+        background-repeat: repeat-x;
+      }
+
+      .c3 {
+        background-position: -153px 0px;
+      }
+
+      /* Linha 2 */
+
+      .c4 {
+        grid-column: 1;
+        grid-row: 2;
+        background-position: 0px -45px;
+        background-repeat: repeat-y;
+      }
+
+      .c5 {
+        grid-column: 2 / 5;
+        grid-row: 2;
+        background-position: -14px -44px;
+        background-repeat: repeat;
+      }
+
+      .c6 {
+        grid-column: 5;
+        grid-row: 2;
+        background-position: -32px -44px;
+        background-repeat: repeat-y;
+      }
+
+      /* Linha 3 */
+
+      .c7 {
+        grid-column: 1;
+        grid-row: 3;
+        background-position: 0px -104px;
+      }
+
+      .c8 {
+        grid-column: 2 / 5;
+        grid-row: 3;
+        background-position: -64px -104px;
+        background-repeat: repeat-x;
+      }
+
+      .c9 {
+        grid-column: 5;
+        grid-row: 3;
+        background-position: -270px -104px;
+      }
+    </style>
+
+    <div class="container-fluid">
+      <div class="sprite-grid">
+        <div class="cell c1"></div>
+        <div class="cell c2a"></div>
+        <div class="cell c2b"></div>
+        <div class="cell c2c"></div>
+        <div class="cell c3"></div>
+
+        <div class="cell c4"></div>
+        <div class="cell c5"></div>
+        <div class="cell c6"></div>
+
+        <div class="cell c7"></div>
+        <div class="cell c8"></div>
+        <div class="cell c9"></div>
+      </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  </body>
 </html>

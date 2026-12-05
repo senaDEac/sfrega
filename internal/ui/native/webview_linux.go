@@ -5,9 +5,11 @@ package native
 import (
 	_ "embed"
 	"fmt"
+	"image/png"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 )
 
@@ -27,8 +29,9 @@ var wv = struct {
 	mu   sync.Mutex
 	cmd  *exec.Cmd
 	done chan struct{} // fechado quando o python sai
-	last string        // última URL escrita no conf
-	bad  bool          // falhou ao subir python/webkit — não tenta de novo
+	last     string // última URL escrita no conf
+	lastSkin any    // skin já exportada p/ /img/teste.png
+	bad      bool   // falhou ao subir python/webkit — não tenta de novo
 }{}
 
 func wvPaths() (script, page, conf, geom string) {
@@ -38,6 +41,14 @@ func wvPaths() (script, page, conf, geom string) {
 	return base + ".py", base + ".html", base + ".conf", base + ".geom"
 }
 
+// wvImgPath é onde o PLEDIT.png da skin corrente é exportado —
+// a página referencia como sprite-sheet (file://).
+func wvImgPath() string {
+	dir := os.TempDir()
+	id := fmt.Sprintf("%d", os.Getuid())
+	return filepath.Join(dir, "sfrega-webview-"+id+"-img", "teste.png")
+}
+
 func wvEnsureFiles() bool {
 	script, page, _, _ := wvPaths()
 	// regrava sempre: o embed muda entre versões e o /tmp pode ter
@@ -45,7 +56,14 @@ func wvEnsureFiles() bool {
 	if err := os.WriteFile(script, []byte(webviewPY), 0o755); err != nil {
 		return false
 	}
-	if err := os.WriteFile(page, []byte(webviewHTML), 0o644); err != nil {
+	// /img/teste.png não é gravável p/ o usuário do app — aponta o
+	// sprite-sheet para a cópia em /tmp
+	html := strings.ReplaceAll(webviewHTML, `"/img/teste.png"`,
+		`"file://`+wvImgPath()+`"`)
+	if err := os.WriteFile(page, []byte(html), 0o644); err != nil {
+		return false
+	}
+	if err := os.MkdirAll(filepath.Dir(wvImgPath()), 0o755); err != nil {
 		return false
 	}
 	return true
@@ -56,6 +74,27 @@ func wvEnsureFiles() bool {
 func webviewURL() string {
 	_, page, _, _ := wvPaths()
 	return "file://" + page
+}
+
+// wvWriteSkinPledit exporta o PLEDIT.png da skin corrente para o
+// sprite-sheet referenciado pela página da webview (file://).
+func wvWriteSkinPledit(ui *uiState) {
+	s := ui.skin.Load()
+	if s == nil || s == wv.lastSkin {
+		return
+	}
+	img := s.Get("PLEDIT")
+	if img == nil {
+		return
+	}
+	f, err := os.Create(wvImgPath())
+	if err != nil {
+		return
+	}
+	if png.Encode(f, img) == nil {
+		wv.lastSkin = s
+	}
+	f.Close()
 }
 
 // webviewSync mantém a janela webview de acordo com plVideo.plOpen.
@@ -99,6 +138,7 @@ func webviewSync(pl *plw) {
 			wv.bad = true
 			return
 		}
+		wvWriteSkinPledit(pl.ui)
 		script, _, conf, _ := wvPaths()
 		url := webviewURL()
 		if err := os.WriteFile(conf, []byte(url+"\n"), 0o644); err != nil {
