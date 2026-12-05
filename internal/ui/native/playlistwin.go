@@ -292,6 +292,12 @@ func (pl *plw) toggle() {
 		ui.invalidateMain()
 		return
 	}
+	// Janela Video no desktop é a webview flutuante — sem janela Gio.
+	if pl.key == "vd" {
+		pl.plOpen = !pl.plOpen
+		saveOpenWindows(ui.eqOpen, ui.plMain.plOpen, ui.menuOpen, ui.plRadio.plOpen, pl.plOpen)
+		return
+	}
 	if pl.win == nil {
 		w := new(app.Window)
 		w.Option(

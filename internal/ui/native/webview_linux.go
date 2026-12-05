@@ -11,11 +11,11 @@ import (
 	"sync"
 )
 
-// Janela webview flutuante sobre a caixa azul da janela Video:
-// um processo python3 (GTK3 + WebKit2) lê um arquivo de conf
-// ("x y w h url") e se posiciona exatamente sobre o retângulo da
-// caixa, seguindo movimentos/redimensionamentos da janela Video.
-// Sem decorações — parece conteúdo dentro da caixa; Escape fecha.
+// Janela Video do desktop: uma janela GTK3+WebKit2 de verdade
+// (decorada, movel, redimensionavel) que substituiu a janela Gio.
+// O Go liga/desliga via plVideo.plOpen; o python le um arquivo de
+// conf com a URL e grava a geometria em .geom p/ persistir entre
+// sessoes. Fechar a janela (X ou Escape) desliga o estado no Go.
 
 //go:embed webview_float.py
 var webviewPY string
@@ -23,19 +23,20 @@ var webviewPY string
 var wv = struct {
 	mu   sync.Mutex
 	cmd  *exec.Cmd
-	last string // última linha de conf escrita
-	bad  bool   // falhou ao subir python/webkit — não tenta de novo
+	done chan struct{} // fechado quando o python sai
+	last string        // última URL escrita no conf
+	bad  bool          // falhou ao subir python/webkit — não tenta de novo
 }{}
 
-func wvPaths() (script, conf string) {
+func wvPaths() (script, conf, geom string) {
 	dir := os.TempDir()
 	id := fmt.Sprintf("%d", os.Getuid())
-	return filepath.Join(dir, "sfrega-webview-"+id+".py"),
-		filepath.Join(dir, "sfrega-webview-"+id+".conf")
+	base := filepath.Join(dir, "sfrega-webview-"+id)
+	return base + ".py", base + ".conf", base + ".geom"
 }
 
 func wvEnsureFiles() bool {
-	script, _ := wvPaths()
+	script, _, _ := wvPaths()
 	if _, err := os.Stat(script); err != nil {
 		if err := os.WriteFile(script, []byte(webviewPY), 0o755); err != nil {
 			return false
@@ -44,15 +45,13 @@ func wvEnsureFiles() bool {
 	return true
 }
 
-// webviewURL: conteúdo da caixa — o player IPTV do site (mesmo HTML
-// servido em https://iptv.studioiconplace.com/).
+// webviewURL: conteúdo da janela Video — o player IPTV do site.
 func webviewURL() string { return "https://iptv.studioiconplace.com/" }
 
-// webviewSync mantém a janela webview alinhada à caixa da janela
-// Video. Chamada no ticker do loop principal.
+// webviewSync mantém a janela webview de acordo com plVideo.plOpen.
+// Chamada no ticker do loop principal (com ui.mu preso).
 func webviewSync(pl *plw) {
-	want := pl != nil && pl.win != nil && pl.vdBoxOn() &&
-		!pl.shadePL.on && pl.vdBoxRect.Dx() > 0
+	want := pl != nil && pl.plOpen
 	if !want {
 		webviewStop()
 		return
@@ -60,16 +59,28 @@ func webviewSync(pl *plw) {
 	if wv.bad {
 		return
 	}
-	wx, wy, ww, wh, ok := wmGeo("Video")
-	if !ok {
-		return
-	}
-	// webview cobre a janela Video inteira
-	line := fmt.Sprintf("%d %d %d %d %s", wx, wy, ww, wh, webviewURL())
 
 	wv.mu.Lock()
 	defer wv.mu.Unlock()
-	if wv.cmd == nil || wv.cmd.ProcessState != nil {
+
+	// processo morreu sozinho = usuário fechou a janela: reflete no
+	// estado persistido (windows.txt) e não reabre
+	if wv.cmd != nil {
+		select {
+		case <-wv.done:
+			wv.cmd = nil
+			pl.plOpen = false
+			ui := pl.ui
+			saveOpenWindows(ui.eqOpen, ui.plMain.plOpen, ui.menuOpen,
+				ui.plRadio.plOpen, false)
+			_, conf, _ := wvPaths()
+			_ = os.Remove(conf)
+			return
+		default:
+		}
+	}
+
+	if wv.cmd == nil {
 		if _, err := exec.LookPath("python3"); err != nil {
 			wv.bad = true
 			return
@@ -78,8 +89,13 @@ func webviewSync(pl *plw) {
 			wv.bad = true
 			return
 		}
-		script, conf := wvPaths()
-		cmd := exec.Command("python3", script, conf, webviewURL())
+		script, conf, _ := wvPaths()
+		url := webviewURL()
+		if err := os.WriteFile(conf, []byte(url+"\n"), 0o644); err != nil {
+			wv.bad = true
+			return
+		}
+		cmd := exec.Command("python3", script, conf, url)
 		cmd.Stdout = nil
 		cmd.Stderr = nil
 		if err := cmd.Start(); err != nil {
@@ -87,11 +103,20 @@ func webviewSync(pl *plw) {
 			return
 		}
 		wv.cmd = cmd
+		wv.done = make(chan struct{})
+		done := wv.done
+		go func() {
+			_ = cmd.Wait()
+			close(done)
+		}()
+		wv.last = url
+		return
 	}
-	if line != wv.last {
-		_, conf := wvPaths()
-		if err := os.WriteFile(conf, []byte(line+"\n"), 0o644); err == nil {
-			wv.last = line
+	// url mudou (hoje é constante — conf já escrito no spawn)
+	if wv.last != webviewURL() {
+		_, conf, _ := wvPaths()
+		if err := os.WriteFile(conf, []byte(webviewURL()+"\n"), 0o644); err == nil {
+			wv.last = webviewURL()
 		}
 	}
 }
@@ -100,11 +125,16 @@ func webviewSync(pl *plw) {
 func webviewStop() {
 	wv.mu.Lock()
 	defer wv.mu.Unlock()
-	_, conf := wvPaths()
+	_, conf, _ := wvPaths()
 	_ = os.Remove(conf)
-	if wv.cmd != nil && wv.cmd.ProcessState == nil {
-		_ = wv.cmd.Process.Kill()
+	if wv.cmd != nil {
+		select {
+		case <-wv.done:
+		default:
+			_ = wv.cmd.Process.Kill()
+		}
 	}
 	wv.cmd = nil
+	wv.done = nil
 	wv.last = ""
 }
