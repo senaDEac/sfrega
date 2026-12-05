@@ -101,10 +101,16 @@ func webviewSync(pl *plw) {
 		sc = 1
 	}
 	b := pl.vdBoxRect
-	// inset de 3px lógicos: a borda branca/arredondada da caixa fica visível
+	// inset de 3px (borda branca visível) + 22px na base: a faixa
+	// inferior da caixa fica exposta p/ o gesto de resize — a janela
+	// webview é always-on-top e engoliria os eventos do Gio.
 	x := wx + (b.Min.X+3)*sc
 	y := wy + (b.Min.Y+3)*sc
-	line := fmt.Sprintf("%d %d %d %d %s", x, y, (b.Dx()-6)*sc, (b.Dy()-6)*sc, wvURL())
+	wh := b.Dy() - 25
+	if wh < 10 {
+		wh = 10
+	}
+	line := fmt.Sprintf("%d %d %d %d %s", x, y, (b.Dx()-6)*sc, wh*sc, wvURL())
 
 	wv.mu.Lock()
 	defer wv.mu.Unlock()
